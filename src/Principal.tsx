@@ -1,0 +1,152 @@
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Image, Linking, PanResponder, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Agro } from './Agro';
+import Ceu from './Ceu';
+import { cidade, ESTADOS, focoDe, LEM, type Cidade } from './cidades';
+import { ListaCidades, TelaCidades } from './Cidades';
+import * as D from './dados';
+import { Detalhe, type Medida } from './Detalhe';
+import { ArcoSol, Bussola, Lua } from './Graficos';
+import MapaChuva from './MapaChuva';
+import { Calendario, Periodo } from './Periodo';
+import { pontosDo, TelaMapa } from './TelaMapa';
+import { C } from './tema';
+import agroFixo from './dados/agro.json';
+import { agoraDe, agoraEm, avisos, desdeHoje, diaSem, dma, faseLua, frase, indiceHora, iso, janelas, mmTxt, nivelUv, nomeLua, num, quando, SEM, tipo, vento, type Mapa, type Previsao, type Tendencia } from './tempo';
+import { Flutua, Fonte, Ico, Pilula, Tempo, Txt, Vidro, type Nome } from './ui';
+
+type Tela = '' | 'mapa' | 'cidades' | 'agro';
+const toque = () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}); };
+export default function Principal() {
+  const i = useSafeAreaInsets(), roda = useRef<any>(null);
+  const [minhas, setMinhas] = useState<number[] | null>(null), [sel, setSel] = useState(LEM), [v, setV] = useState<{ id: number; p: Previsao; velho: boolean } | null>(null), [tend, setTend] = useState<{ id: number; t: Tendencia | null } | null>(null), [mapa, setMapa] = useState<Mapa | null>(null), [erro, setErro] = useState('');
+  const [tela, setTela] = useState<Tela>(''), [det, setDet] = useState<{ d: string; m: Medida } | null>(null), [hora, setHora] = useState<'tempo' | 'chuva' | 'vento'>('tempo'), [puxa, setPuxa] = useState(false), [relogio, setAgora] = useState(new Date()), [ag, setAg] = useState<D.DadosAgro>(agroFixo), [fora, setFora] = useState(false), vez = useRef(0);
+
+  useEffect(() => { (async () => { const m = await D.guardado<number[]>('minhas', [LEM, 2903201, 2928901, 2911105, 2101400, 1721000, 2211209, 5218300]), s = await D.guardado<number>('sel', LEM); if (cidade(s)) setSel(s); setMinhas(m.filter((x) => cidade(x))); })(); }, []);
+  const le = useCallback(async (id: number, novo = false) => {
+    const c = cidade(id)!, n = ++vez.current; setErro('');
+    D.tendencia(c, novo).catch(() => null).then((t) => { if (n === vez.current) setTend({ id, t }); });
+    try { const r = await D.previsao(c, novo); if (n === vez.current) { setV({ id, p: r.v, velho: r.velho }); setAgora(new Date()); } }
+    catch { if (n === vez.current) setErro('Não consegui ler a previsão. Confira a internet e tente de novo.'); }
+  }, []);
+  useEffect(() => { if (minhas) le(sel); }, [sel, !minhas, le]);
+  const brasil = fora || [sel, ...(minhas ?? [])].some((x) => focoDe(cidade(x)!) !== 'MATOPIBA');
+  useEffect(() => { if (minhas) { D.mapa(minhas, false, brasil).then((r) => setMapa(r.v)).catch(() => {}); D.contaCidades(minhas); } }, [minhas, brasil]);
+  useEffect(() => { D.leAgro().then(setAg); }, []);
+  /** Lê tudo de novo: previsão, tendência, mapa, soja e plantio. Roda no botão e sozinha a cada 1 hora. */
+  const atualiza = useCallback(async () => { setPuxa(true); await Promise.all([le(sel, true), D.mapa(minhas ?? [], true, brasil).then((r) => setMapa(r.v)).catch(() => {}), D.leAgro(true).then(setAg), new Promise((r) => setTimeout(r, 700))]); setPuxa(false); }, [le, sel, minhas, brasil]);
+  const cada = useRef(atualiza); cada.current = atualiza;
+  useEffect(() => { const t = setInterval(() => cada.current(), 36e5); return () => clearInterval(t); }, []);
+  useEffect(() => { const s = AppState.addEventListener('change', (e) => { if (e === 'active') le(sel); }), t = setInterval(() => setAgora(new Date()), 6e4); return () => { s.remove(); clearInterval(t); }; }, [sel, le]);
+
+  const escolhe = useCallback((c: Cidade) => { toque(); setSel(c.id); D.guarda('sel', c.id); setTela(''); roda.current?.scrollTo({ y: 0, animated: true }); }, []);
+  const muda = useCallback((c: Cidade) => { toque(); setMinhas((m) => { const n = m!.includes(c.id) ? m!.filter((x) => x !== c.id) : [...m!, c.id]; D.guarda('minhas', n); return n; }); }, []);
+  const passa = useRef((_: number) => {}); passa.current = (d) => { const l = minhas ?? []; if (l.length < 2 && l.includes(sel)) return; const k = l.indexOf(sel), n = l[(k + d + l.length) % l.length]; if (n) { toque(); setSel(n); D.guarda('sel', n); } };
+  const pan = useRef(PanResponder.create({ onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 18 && Math.abs(g.dx) > Math.abs(g.dy) * 1.8, onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > 45) passa.current(g.dx < 0 ? 1 : -1); } })).current;
+
+  const c = cidade(sel)!, p = v?.id === sel ? v.p : null, agora = agoraEm(p?.fz, relogio), soja = ag.oeste.itens[0] as [string, string, number, number], plantioBA = ag.plantio.culturas[0].uf.BA![0] as number, hoje = iso(agora);
+  const dias = useMemo(() => (p ? desdeHoje(p.d, (d) => d.d, hoje) : []), [p, hoje]), a = p ? agoraDe(p, agora) : null, t = a ? tipo(a.c) : 'parcial', dia = a ? !!a.d : agora.getHours() > 5 && agora.getHours() < 18;
+  const k0 = p ? Math.max(0, Math.min(p.h.t.length - 25, indiceHora(p.h, agora))) : 0, horas = p ? Array.from({ length: 25 }, (_, k) => k0 + k) : [], hj = dias[0], av = p ? avisos(dias) : [];
+  const mn = Math.min(...dias.map((d) => d.n)), mx = Math.max(...dias.map((d) => d.x)), pontos = useMemo(() => pontosDo(minhas ?? []), [minhas]), diaMapa = mapa ? Math.max(0, mapa.dias.indexOf(hoje)) : 0;
+  const abre = (m: Medida, d = hj?.d) => { toque(); setDet({ d, m }); }, jan = p ? janelas(p.h, k0, Math.min(k0 + 24, p.h.t.length)) : [], hh = (k: number) => String(k % 24).padStart(2, '0') + 'h', lua = faseLua(agora), prox = dias.find((d) => d.mm >= 1);
+  const larg = { flexBasis: '47%', flexGrow: 1, minHeight: 168 } as const;
+  return (
+    <View style={{ flex: 1, backgroundColor: '#0B2C5E' }}>
+      <Ceu tipo={t} dia={dia} />
+      <ScrollView ref={roda} showsVerticalScrollIndicator={false} refreshControl={Platform.OS === 'web' ? undefined : <RefreshControl refreshing={puxa} tintColor="#FFFFFF" onRefresh={() => { toque(); atualiza(); }} />}
+        contentContainerStyle={{ width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: 14, paddingTop: i.top + 8, paddingBottom: i.bottom + 108, gap: 14 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Image source={require('../assets/marca.png')} accessibilityLabel="GRN Sky" resizeMode="contain" style={{ width: 132, height: 81 }} />
+          <Image source={require('../assets/grupo.png')} accessibilityLabel="Grupo Robinson Nunes" resizeMode="contain" style={{ width: 142, height: 47 }} />
+        </View>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Txt t={14} f="m" c={C.fraca} style={{ flex: 1 }}>{puxa ? 'Buscando informações novas...' : p ? `Atualizado em ${quando(p.em)}` : ''}</Txt>
+          <Pressable onPress={() => { toque(); if (!puxa) atualiza(); }} accessibilityRole="button" accessibilityLabel="Atualizar todas as previsões" accessibilityState={{ busy: puxa }} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 7, height: 44, paddingHorizontal: 16, borderRadius: 22, backgroundColor: C.ouro, opacity: pressed || puxa ? 0.7 : 1 })}>{puxa ? <ActivityIndicator size="small" color="#1B2338" /> : <Ico n="atualiza" t={19} c="#1B2338" />}<Txt t={15} f="b" c="#1B2338">Atualizar</Txt></Pressable>
+        </View>
+
+        <View {...pan.panHandlers} style={{ alignItems: 'center', minHeight: 292 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%' }}>
+            <Pressable onPress={() => passa.current(-1)} accessibilityRole="button" accessibilityLabel="Cidade anterior" style={st.passa}><Ico n="volta" c={C.fraca} /></Pressable>
+            <View style={{ flex: 1 }}><Txt t={c.nome.length > 19 ? 25 : 31} f="b" centro accessibilityRole="header" numberOfLines={2} style={st.sombra}>{c.nome}</Txt><Txt t={15} f="m" centro c={C.fraca} style={st.sombra}>{ESTADOS[c.uf]}</Txt></View>
+            <Pressable onPress={() => passa.current(1)} accessibilityRole="button" accessibilityLabel="Próxima cidade" style={st.passa}><Ico n="seta" c={C.fraca} /></Pressable>
+          </View>
+          {a && hj ? <>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}><Flutua><Tempo tipo={t} dia={dia} t={148} /></Flutua><Txt t={112} f="fina" style={[st.sombra, { lineHeight: 128 }]}>{a.t}°</Txt></View>
+            <Txt t={21} f="s" centro style={st.sombra}>{frase[t]}, sensação de {a.s}°</Txt>
+            <Txt t={17} f="m" centro style={st.sombra}>Máx. {hj.x}°  Mín. {hj.n}°</Txt>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>{([['gota', `Chuva ${hj.p}%`], ['vento', `${a.v} km/h`], ['termo', `${a.u}% umid.`]] as [Nome, string][]).map(([n, x]) => <View key={x} style={st.selo}><Ico n={n} t={16} c={C.ouro} /><Txt t={14} f="s">{x}</Txt></View>)}</View>
+          </> : erro ? <View style={{ gap: 14, alignItems: 'center', paddingTop: 50, paddingHorizontal: 20 }}><Txt t={17} centro>{erro}</Txt><Pilula on aoTocar={() => le(sel, true)}>Tentar de novo</Pilula></View> : <ActivityIndicator color="#FFFFFF" size="large" style={{ marginTop: 90 }} accessibilityLabel="Carregando a previsão" />}
+          {minhas && minhas.length > 1 && minhas.length < 16 && <View style={{ flexDirection: 'row', gap: 6, marginTop: 14 }}>{minhas.map((x) => <View key={x} style={{ width: x === sel ? 18 : 7, height: 7, borderRadius: 4, backgroundColor: x === sel ? C.ouro : 'rgba(255,255,255,.45)' }} />)}</View>}
+        </View>
+
+        {p && a && hj && <>
+          {v?.velho && <Vidro><Txt t={15}>{D.PREVIA ? `Leitura de ${quando(p.em)}. No aplicativo instalado, ela é buscada na hora.` : `Sem conexão. Mostrando a leitura de ${quando(p.em)}.`}</Txt></Vidro>}
+          {av.length > 0 && <Vidro style={{ borderColor: av[0].nivel === 2 ? '#FFB13D' : C.linha }} titulo={av.length > 1 ? `${av[0].titulo} e mais ${av.length - 1}` : av[0].titulo} icone="aviso">{av.map((x) => <Txt key={x.titulo} t={16} style={{ marginBottom: 4 }}>{x.texto}</Txt>)}<Txt t={13} c={C.leve} accessibilityRole="link" onPress={() => Linking.openURL('https://alertas2.inmet.gov.br/')}>Calculado pela previsão. <Txt t={13} c={C.leve} style={{ textDecorationLine: 'underline' }}>Ver alertas oficiais do Inmet</Txt></Txt></Vidro>}
+
+          <Vidro titulo="Hora a hora" icone="relogio" extra={<View style={{ flexDirection: 'row', gap: 4 }}>{([['tempo', 'termo'], ['chuva', 'gota'], ['vento', 'vento']] as const).map(([k, n]) => <Pressable key={k} onPress={() => { toque(); setHora(k); }} hitSlop={{ top: 6, bottom: 6 }} accessibilityRole="button" accessibilityState={{ selected: hora === k }} accessibilityLabel={`Ver ${k} por hora`} style={{ width: 40, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: hora === k ? C.ouro : 'transparent' }}><Ico n={n} t={18} c={hora === k ? '#1B2338' : C.tinta} /></Pressable>)}</View>}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ paddingHorizontal: 8 }}>{horas.map((k) => { const d = p.d[Math.floor(k / 24)], h = k % 24, claro = d ? h >= +d.ns.slice(0, 2) + 1 && h <= +d.ps.slice(0, 2) : true, H = p.h; return (
+              <View key={k} accessible accessibilityLabel={`${hh(k)}: ${H.t[k]} graus, ${H.p[k]}% de chance, vento ${H.v[k]}`} style={{ width: 60, alignItems: 'center', gap: 5 }}><Txt t={15} f="s" c={k === k0 ? C.ouro : C.fraca}>{k === k0 ? 'Agora' : hh(k)}</Txt>
+                {hora === 'tempo' ? <><Tempo tipo={tipo(H.c[k])} dia={claro} t={38} /><Txt t={19} f="b">{H.t[k]}°</Txt></> : hora === 'chuva' ? <><View style={{ height: 38, width: 22, borderRadius: 8, backgroundColor: 'rgba(255,255,255,.13)', justifyContent: 'flex-end', overflow: 'hidden' }}><View style={{ height: `${H.p[k]}%`, backgroundColor: '#3FA9F5' }} /></View><Txt t={18} f="b">{H.p[k]}%</Txt></> : <><View style={{ height: 38, justifyContent: 'center' }}><Ico n="vento" t={26} c="#8FF0D0" /></View><Txt t={18} f="b">{H.v[k]}</Txt></>}
+                <Txt t={13} f="m" c={C.agua}>{hora === 'tempo' ? `${H.p[k]}%` : hora === 'chuva' ? mmTxt(H.mm[k]) : 'km/h'}</Txt></View>); })}</ScrollView>
+          </Vidro>
+
+          {mapa && <Pressable onPress={() => { toque(); setTela('mapa'); }} accessibilityRole="button" accessibilityLabel="Abrir o mapa 3D da chuva" style={{ height: 380, borderRadius: 22, overflow: 'hidden', borderWidth: 1, borderColor: C.linha, backgroundColor: '#123F7C' }}>
+            <View style={{ flex: 1, pointerEvents: 'none' }}>{tela !== 'mapa' && <MapaChuva dom={{ style: { flex: 1 }, scrollEnabled: false }} mapa={mapa} pontos={pontos} sel={String(sel)} dia={diaMapa} camada="chuva" foco={focoDe(c)} vivo={false} />}</View>
+            <View style={{ position: 'absolute', left: 14, right: 14, bottom: 14, minHeight: 50, borderRadius: 25, backgroundColor: C.ouro, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}><Ico n="toca" c="#1B2338" /><Txt t={17} f="b" c="#1B2338">Ver a chuva nos próximos 15 dias</Txt></View>
+          </Pressable>}
+
+          <Vidro titulo={`Próximos ${dias.length} dias`} icone="dias">{dias.map((d, k) => { const w = (x: number) => ((x - mn) / (mx - mn || 1)) * 100; return (
+            <Pressable key={d.d} onPress={() => abre(d.mm >= 1 ? 'chuva' : 'temp', d.d)} accessibilityRole="button" accessibilityLabel={`${k ? dma(d.d) : 'Hoje'}: ${frase[tipo(d.c)]}, de ${d.n} a ${d.x} graus, ${d.p}% de chance, ${mmTxt(d.mm)}`} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 54, borderTopWidth: k ? 1 : 0, borderColor: C.linha, opacity: pressed ? 0.7 : 1 })}>
+              <View style={{ width: 52 }}><Txt t={16} f="s">{k ? SEM[diaSem(d.d)] : 'Hoje'}</Txt><Txt t={13} c={C.leve}>{dma(d.d)}</Txt></View><Tempo tipo={tipo(d.c)} t={36} />
+              <View style={{ width: 62, alignItems: 'center' }}><Txt t={15} f="b" c={C.agua}>{d.p}%</Txt><Txt t={13} c={C.fraca}>{mmTxt(d.mm)}</Txt></View>
+              <Txt t={17} c={C.fraca} style={{ width: 32, textAlign: 'right' }}>{d.n}°</Txt><View style={{ flex: 1, height: 7, borderRadius: 4, marginHorizontal: 8, backgroundColor: 'rgba(255,255,255,.16)' }}><View style={{ position: 'absolute', left: `${w(d.n)}%`, width: `${w(d.x) - w(d.n)}%`, height: 7, borderRadius: 4, backgroundColor: d.x >= 36 ? '#FF7A3D' : d.x >= 32 ? '#FFB13D' : '#FFDD66' }} /></View><Txt t={17} f="b" style={{ width: 34 }}>{d.x}°</Txt>
+            </Pressable>); })}</Vidro>
+
+          <Periodo dias={dias} tend={tend?.id === sel ? tend.t : null} carregando={tend?.id !== sel} abre={(d) => abre('chuva', d)} nome={c.nome} />
+          {tend?.id === sel && tend.t && <Calendario key={sel} dias={dias} tend={tend.t} abre={(d) => abre('chuva', d)} />}
+
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+            <Vidro titulo="Vento" icone="vento" style={larg} aoTocar={() => abre('vento')}><Bussola g={a.vd} v={a.v} /><Txt t={14} c={C.fraca} centro>De {vento(a.vd)}, rajadas de {a.r}</Txt></Vidro>
+            <Vidro titulo="Pulverizar" icone="trator" style={larg} aoTocar={() => abre('vento')}><Txt t={jan.length ? 25 : 21} f="b" style={{ marginBottom: 6 }}>{jan.length ? `${hh(jan[0][0])} às ${hh(jan[0][1])}` : 'Sem janela boa'}</Txt><Txt t={14} c={C.fraca}>{jan.length ? 'Próxima janela boa nas 24 horas: vento, calor e umidade no ponto.' : 'Nas próximas 24 horas, vento, calor, umidade ou chuva atrapalham.'}</Txt></Vidro>
+            <Vidro titulo="Raios UV" icone="sol" style={larg} aoTocar={() => abre('uv')}><Txt t={34} f="b">{hj.uv}</Txt><Txt t={16} f="s">{nivelUv(hj.uv)}</Txt><View style={{ flexDirection: 'row', height: 7, marginTop: 14, gap: 2 }}>{['#59C36A', '#F5D547', '#F79A2E', '#E8432E', '#A23BD0'].map((x) => <View key={x} style={{ flex: 1, borderRadius: 4, backgroundColor: x }} />)}<View style={{ position: 'absolute', top: -4, left: `${Math.min(94, (hj.uv < 3 ? hj.uv / 3 : hj.uv < 6 ? 1 + (hj.uv - 3) / 3 : hj.uv < 8 ? 2 + (hj.uv - 6) / 2 : hj.uv < 11 ? 3 + (hj.uv - 8) / 3 : 4.5) * 20)}%`, width: 15, height: 15, borderRadius: 8, backgroundColor: '#FFFFFF', borderWidth: 3, borderColor: '#1B2338' }} /></View></Vidro>
+            <Vidro titulo="Umidade" icone="gota" style={larg} aoTocar={() => abre('umidade')}><Txt t={34} f="b">{a.u}%</Txt><Txt t={14} c={C.fraca}>Hoje vai de {hj.ur[0]}% a {hj.ur[1]}%. Ponto de orvalho em {a.o}°.</Txt></Vidro>
+            <Vidro titulo="Sol" icone="nascer" style={larg}><Txt t={24} f="b">{hj.ns}</Txt><ArcoSol ns={hj.ns} ps={hj.ps} agora={agora} /><Txt t={14} c={C.fraca}>Pôr do sol às {hj.ps}</Txt></Vidro>
+            <Vidro titulo="Lua" icone="lua" style={larg}><View style={{ alignItems: 'center' }}><Lua f={lua} /></View><Txt t={15} f="s" centro style={{ marginTop: 6 }}>{nomeLua(lua)}</Txt></Vidro>
+            <Vidro titulo="Pressão" icone="medidor" style={larg} aoTocar={() => abre('pressao')}><Txt t={30} f="b">{num(a.pr)}</Txt><Txt t={14} c={C.fraca}>hPa. {(() => { const q = (p.h.pr[Math.min(k0 + 3, p.h.pr.length - 1)] ?? 0) - p.h.pr[k0]; return q <= -2 ? 'Caindo nas próximas 3 horas.' : q >= 2 ? 'Subindo nas próximas 3 horas.' : 'Estável nas próximas 3 horas.'; })()}</Txt></Vidro>
+            <Vidro titulo="Vem chuva" icone="gota" style={larg} aoTocar={() => abre('chuva', prox?.d)}><Txt t={27} f="b">{prox ? (prox === hj ? 'Hoje' : prox === dias[1] ? 'Amanhã' : dma(prox.d)) : 'Sem chuva'}</Txt><Txt t={14} c={C.fraca}>{prox ? `${mmTxt(prox.mm)}, com ${prox.p}% de chance.` : 'Nenhum dia com 1 mm ou mais nesta previsão.'}</Txt></Vidro>
+          </View>
+        </>}
+
+        <Pressable onPress={() => { toque(); setTela('agro'); }} accessibilityRole="button" style={({ pressed }) => ({ backgroundColor: C.ouro, borderRadius: 22, padding: 16, flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.85 : 1 })}>
+          <View style={{ flex: 1.15 }}><Txt t={14} f="s" c="#4A3500">Soja, Oeste da Bahia</Txt><Txt t={27} f="b" c="#1B2338">R$ {num(soja[2], 2)}</Txt><Txt t={13} c="#3A2B00">saca, em {dma(ag.oeste.data)}</Txt></View><View style={{ flex: 1 }}><Txt t={14} f="s" c="#4A3500">Soja plantada, BA</Txt><Txt t={27} f="b" c="#1B2338">{plantioBA}%</Txt><Txt t={13} c="#3A2B00">ver todas as culturas</Txt></View><Ico n="seta" c="#1B2338" />
+        </Pressable>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}><Txt t={24} f="b" style={{ flex: 1 }} accessibilityRole="header">Cidades</Txt><Pilula on aoTocar={() => setTela('cidades')} rotulo="Adicionar cidade"><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ico n="mais" t={18} c="#1B2338" /><Txt t={15} f="s" c="#1B2338">Adicionar cidade</Txt></View></Pilula></View>
+        <ListaCidades mapa={mapa} minhas={minhas ?? []} sel={sel} escolhe={escolhe} muda={muda} />
+
+        <View style={{ borderRadius: 24, overflow: 'hidden', backgroundColor: 'rgba(6,20,48,.72)', borderWidth: 1, borderColor: 'rgba(255,198,41,.45)', padding: 22, alignItems: 'center', gap: 18, marginTop: 8 }}>
+          <Image source={require('../assets/grupo.png')} accessibilityLabel="Grupo Robinson Nunes" resizeMode="contain" style={{ width: '88%', height: 92 }} /><View style={{ height: 1.5, width: '70%', backgroundColor: C.ouro, opacity: 0.6 }} /><Image source={require('../assets/construtora.png')} accessibilityLabel="GRN Construtora e Incorporadora" resizeMode="contain" style={{ width: '56%', height: 88 }} />
+        </View>
+        <View style={{ gap: 5, paddingHorizontal: 4 }}><Fonte antes="Previsão:" nome="Open-Meteo, CC BY 4.0" url="https://open-meteo.com/" />{p && <Txt t={13} c={C.leve}>Lida em {quando(p.em)}. Com o aplicativo aberto, ela se renova sozinha a cada 1 hora.</Txt>}<Txt t={13} c={C.leve}>Previsão é estimativa: confirme antes de decidir plantio, colheita ou entrega. O aplicativo não tem propaganda e guarda suas cidades só neste aparelho.</Txt></View>
+      </ScrollView>
+
+      <LinearGradient colors={['rgba(8,28,64,0)', 'rgba(8,28,64,.92)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: i.bottom + 104, pointerEvents: 'none' }} />
+      <View style={{ position: 'absolute', bottom: i.bottom + 12, alignSelf: 'center', flexDirection: 'row', backgroundColor: '#0A2048', borderRadius: 32, borderWidth: 1, borderColor: C.linha, padding: 5 }}>
+        {([['', 'Tempo', 'sol'], ['mapa', 'Mapa', 'mapa'], ['agro', 'Safra', 'safra'], ['cidades', 'Cidades', 'lista']] as [Tela, string, Nome][]).map(([k, n, ic]) => <Pressable key={n} disabled={k === 'mapa' && !mapa} onPress={() => { toque(); if (k) setTela(k); else roda.current?.scrollTo({ y: 0, animated: true }); }} accessibilityRole="button" accessibilityLabel={n} style={({ pressed }) => ({ width: 78, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: k === '' ? 'rgba(255,198,41,.18)' : 'transparent', opacity: pressed ? 0.6 : 1 })}><Ico n={ic} t={22} c={k === '' ? C.ouro : C.tinta} /><Txt t={13} f="s" c={k === '' ? C.ouro : C.tinta}>{n}</Txt></Pressable>)}
+      </View>
+
+      {mapa && <TelaMapa aberta={tela === 'mapa'} fecha={() => setTela('')} mapa={mapa} minhas={minhas ?? []} sel={sel} pedeBrasil={() => setFora(true)} escolhe={(id) => { toque(); setSel(id); D.guarda('sel', id); }} />}
+      <TelaCidades aberta={tela === 'cidades'} fecha={() => setTela('')} mapa={mapa} minhas={minhas ?? []} sel={sel} escolhe={escolhe} muda={muda} />
+      <Agro ag={ag} aberta={tela === 'agro'} fecha={() => setTela('')} />
+      {p && dias.length > 0 && <Detalhe v={p} dias={dias} tend={tend?.id === sel ? tend.t : null} agora={agora} dia={det?.d ?? null} med={det?.m ?? 'temp'} nome={c.nome} abre={(d, m) => { toque(); setDet({ d, m }); }} fecha={() => setDet(null)} />}
+    </View>
+  );
+}
+const st = StyleSheet.create({
+  passa: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' }, sombra: { textShadowColor: 'rgba(5,25,65,.45)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 10 },
+  selo: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.vidro, borderRadius: 18, paddingHorizontal: 11, height: 36 },
+});

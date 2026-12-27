@@ -39,3 +39,12 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+dist-*/
+previa/
+site/
+# fotografia do Brasil inteiro: só a prévia usa, e pesa 33 MB
+public/dados/m[0-9]*.json
+public/dados/tb*.json
+.claude/
+PLANO.md
