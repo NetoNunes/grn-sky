@@ -7,6 +7,7 @@ import campo from './dados/campo.json';
 import malha from './dados/malha.json';
 import pontos from './dados/pontos.json';
 import type { Campo } from './campo';
+import { junta, type Satelite } from './satelite';
 import { leSolo, Q_SOLO, type Solo } from './plantio';
 import { leMapa, lePrevisao, leTendencia, perto, pontoDe, Q, solta, type Curta, type Mapa, type Previsao, type Tendencia } from './tempo';
 
@@ -126,6 +127,15 @@ export async function agoraDas(ids: number[]): Promise<Record<string, Agora>> {
   const l = ids.map((i) => cidade(i)).filter((c): c is Cidade => !!c).slice(0, 30); if (PREVIA || !l.length) return {};
   const j = await json(API + ll(l) + Q.agora, true);
   return Object.fromEntries((Array.isArray(j) ? j : [j]).map((x, k) => [l[k].id, [Math.round(x.current.temperature_2m), x.current.weather_code, x.current.is_day] as Agora]));
+}
+const RAIOS = 'https://jcwxtwnidctqjtbgtdvl.supabase.co/functions/v1/raios';
+let sat: Satelite | null = null;
+/** Raios e chuva que o satélite está vendo. É leve e nunca segura a tela: se falhar, a previsão continua valendo. */
+export async function satelite(ids: string[]): Promise<Satelite | null> {
+  if (PREVIA || !ids.length) return sat;
+  const l = [...new Set(ids)].slice(0, 400), c = new AbortController(), fim = setTimeout(() => c.abort(), 15000);
+  try { const r = await fetch(`${RAIOS}?c=${l}`, { signal: c.signal }); if (r.ok) sat = junta(sat, await r.json(), l); } catch { /* tenta de novo no próximo minuto */ } finally { clearTimeout(fim); }
+  return sat;
 }
 const AVISOS = ['ecmwf_ifs025', 'ncep_gfs013', 'ncep_gfs025', 'dwd_icon', 'ukmo_global_deterministic_10km'];
 let rod = { t: 0, v: 0 };
