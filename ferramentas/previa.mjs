@@ -22,7 +22,9 @@ const extra = site ? `<meta name="description" content="Previsão do tempo, chuv
 const abre = site ? `<div id="abre"><img src="icones/app-192.png" width="96" height="96" alt="GRN Sky"><p id="abre-t" role="status">Abrindo o GRN Sky…</p><button id="abre-b" hidden onclick="location.reload()">Tentar de novo</button></div>
 <script>(function(){var f=0;function d(t){f=1;var p=document.getElementById('abre-t');if(p){p.textContent=t;document.getElementById('abre-b').hidden=false}}
 window.semPrograma=function(){d('O aplicativo não carregou. Confira a internet e tente de novo.')};addEventListener('error',function(e){if(e.message)d('O aplicativo não abriu. Tente de novo.')});
-setTimeout(function(){f||d('A internet está lenta. O aplicativo ainda está carregando.')},10000)})()</script>` : '';
+setTimeout(function(){f||d('A internet está lenta. O aplicativo ainda está carregando.')},10000);
+// 25 segundos depois a abertura ainda está na tela: avisa o vigia, sem dado nenhum do aparelho
+if(location.hostname==='netonunes.github.io'&&!navigator.webdriver)setTimeout(function(){if(document.getElementById('abre')&&!document.hidden)fetch('https://jcwxtwnidctqjtbgtdvl.supabase.co/functions/v1/vigia',{method:'POST',keepalive:true,credentials:'omit',headers:{'Content-Type':'text/plain'},body:'{"acao":"vazia"}'}).catch(function(){})},25000)})()</script>` : '';
 const estilo = site ? '#abre{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:28px;background:#0B2C5E;color:#fff;font:500 17px/1.4 system-ui,sans-serif;text-align:center}#abre img{border-radius:22px;animation:a 1.6s ease-in-out infinite}#abre p{margin:0;max-width:290px}#abre button{border:0;border-radius:24px;height:48px;padding:0 26px;background:#F2B632;color:#1B2338;font:600 17px system-ui,sans-serif}#abre [hidden]{display:none}@keyframes a{50%{opacity:.55}}@media(prefers-reduced-motion:reduce){#abre img{animation:none}}' : '';
 fs.writeFileSync(para + '/index.html', `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>GRN Sky</title>
