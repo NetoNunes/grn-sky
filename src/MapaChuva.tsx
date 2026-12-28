@@ -8,7 +8,7 @@ import type { Mapa } from './tempo';
 export type Camada = 'chuva' | 'chance' | 'calor';
 /** m: cidade da pessoa. f: uma das 41 fixas. */
 type Ponto = { id: string; la: number; lo: number; nome?: string; uf?: string; m?: boolean; f?: boolean };
-type Props = { mapa: Mapa; pontos: Ponto[]; sel: string; dia: number; camada: Camada; foco: string; vivo: boolean; aoTocar?: (id: string) => Promise<void>; dom?: import('expo/dom').DOMProps };
+type Props = { mapa: Mapa; pontos: Ponto[]; sel: string; dia: number; camada: Camada; foco: string; vivo: boolean; parado?: boolean; aoTocar?: (id: string) => Promise<void>; dom?: import('expo/dom').DOMProps };
 
 const ALVO = ['MA', 'TO', 'PI', 'BA'], CX = -45.5, CY = -10;
 const X = (lo: number) => lo - CX, Z = (la: number) => CY - la;
@@ -33,6 +33,24 @@ function cor(v: number, e: Parada[]): [number, number, number, number] {
 }
 const suave = (a: number, b: number, k: number) => a + (b - a) * k;
 
+/* a conta mais pesada do mapa. Fica guardada: o mapa da tela inicial e o mapa grande usam os mesmos pontos */
+type Pesos = { qi: Uint16Array; qw: Float32Array; dentro: Int32Array };
+let guardado: { ch: string; v: Pesos } | null = null;
+function pesos(pts: Ponto[], W: number, H: number, K: number, L0: number, L1: number, A0: number, A1: number): Pesos {
+  const ch = pts.map((q) => q.id).join(); if (guardado?.ch === ch) return guardado.v;
+  const n = pts.length, lo = Float64Array.from(pts, (q) => q.lo), la = Float64Array.from(pts, (q) => q.la), qi = new Uint16Array(W * H * K), qw = new Float32Array(W * H * K), dentro: number[] = [], D = new Float64Array(K), I = new Int32Array(K);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const a = L0 + ((x + 0.5) / W) * (L1 - L0), b = A1 - ((y + 0.5) / H) * (A1 - A0); D.fill(1e9); I.fill(0);
+    for (let i = 0; i < n; i++) { const d = (lo[i] - a) ** 2 + (la[i] - b) ** 2; if (d >= D[K - 1]) continue; let j = K - 1; while (j > 0 && D[j - 1] > d) { D[j] = D[j - 1]; I[j] = I[j - 1]; j--; } D[j] = d; I[j] = i; }
+    if (D[0] > 5) continue; const p = y * W + x; dentro.push(p);
+    let s = 0; for (let j = 0; j < K; j++) s += 1 / (D[j] + 0.08);
+    for (let j = 0; j < K; j++) { qi[p * K + j] = I[j]; qw[p * K + j] = 1 / (D[j] + 0.08) / s; }
+  }
+  const v = { qi, qw, dentro: Int32Array.from(dentro) }; guardado = { ch, v }; return v;
+}
+/* cores já prontas em 512 degraus, para pintar o mapa sem fazer conta de cor ponto a ponto */
+const TABELA = Object.fromEntries((Object.keys(ESCALA) as Camada[]).map((c) => { const e = ESCALA[c], a = e[0][0], b = e.at(-1)![0], t = new Uint8ClampedArray(512 * 4); for (let i = 0; i < 512; i++) { const q = cor(a + ((b - a) * i) / 511, e); t.set([q[0], q[1], q[2], q[3] * 255], i * 4); } return [c, { a, k: 511 / (b - a), t }]; })) as unknown as Record<Camada, { a: number; k: number; t: Uint8ClampedArray }>;
+
 export default function MapaChuva(p: Props) {
   const caixa = useRef<HTMLDivElement>(null), rot = useRef<HTMLDivElement>(null), est = useRef(p);
   est.current = p;
@@ -43,7 +61,7 @@ export default function MapaChuva(p: Props) {
     let R: THREE.WebGLRenderer;
     try { R = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' }); } catch { el.dataset.erro = '1'; return; }
     const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    R.setPixelRatio(Math.min(devicePixelRatio, 2)); el.prepend(R.domElement);
+    let nitidez = Math.min(devicePixelRatio, 2); R.setPixelRatio(nitidez); el.prepend(R.domElement);
     const cena = new THREE.Scene(), cam = new THREE.PerspectiveCamera(38, 1, 0.5, 400);
     const nevoa = (cena.fog = new THREE.Fog(0x0b2550, 40, 95));
     cena.add(new THREE.HemisphereLight(0xdcefff, 0x17305c, 2.1));
@@ -81,21 +99,13 @@ export default function MapaChuva(p: Props) {
 
     /* pesos: cada ponto do campo usa as 5 leituras mais próximas */
     const pts = p.pontos.filter((q) => p.mapa.pts[q.id]), NP = pts.length, K = 5;
-    const reg = pts.map((q, i) => ({ q, i })), dentro: number[] = [];
-    const qi = new Uint16Array(W * H * K), qw = new Float32Array(W * H * K);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const lo = L0 + ((x + 0.5) / W) * (L1 - L0), la = A1 - ((y + 0.5) / H) * (A1 - A0), b: [number, number][] = [];
-      for (const { q, i } of reg) { const d = (q.lo - lo) ** 2 + (q.la - la) ** 2; if (b.length < K || d < b[K - 1][0]) { b.push([d, i]); b.sort((m, n) => m[0] - n[0]); if (b.length > K) b.pop(); } }
-      if (!b.length || b[0][0] > 5) continue; dentro.push(y * W + x);
-      let s = 0; b.forEach(([d]) => (s += 1 / (d + 0.08)));
-      b.forEach(([d, i], k) => { qi[(y * W + x) * K + k] = i; qw[(y * W + x) * K + k] = 1 / (d + 0.08) / s; });
-    }
+    const { qi, qw, dentro } = pesos(pts, W, H, K, L0, L1, A0, A1);
     const val = new Float32Array(NP), pts0 = p.mapa.pts;
     const valor = (i: number, d: number, c: Camada) => { const t = est.current.mapa.pts[pts[i].id] ?? pts0[pts[i].id], v = c === 'chuva' ? t.mm : c === 'chance' ? t.p : t.x, a = Math.min(Math.floor(d), v.length - 1), b = Math.min(a + 1, v.length - 1); return suave(v[a], v[b], d - Math.floor(d)); };
     function pintaCampo(d: number, c: Camada) {
       for (let i = 0; i < NP; i++) val[i] = valor(i, d, c);
-      const e = ESCALA[c], px = img.data;
-      for (const k of dentro) { let v = 0; for (let j = 0; j < K; j++) v += val[qi[k * K + j]] * qw[k * K + j]; const q = cor(v, e); px[k * 4] = q[0]; px[k * 4 + 1] = q[1]; px[k * 4 + 2] = q[2]; px[k * 4 + 3] = q[3] * 255; }
+      const { a, k: m, t } = TABELA[c], px = img.data;
+      for (let n = 0; n < dentro.length; n++) { const k = dentro[n], o = k * K; let v = 0; for (let j = 0; j < K; j++) v += val[qi[o + j]] * qw[o + j]; const i = Math.max(0, Math.min(511, Math.round((v - a) * m))) * 4; px[k * 4] = t[i]; px[k * 4 + 1] = t[i + 1]; px[k * 4 + 2] = t[i + 2]; px[k * 4 + 3] = t[i + 3]; }
       cx.putImageData(img, 0, 0); tex.needsUpdate = true;
     }
 
@@ -143,13 +153,18 @@ export default function MapaChuva(p: Props) {
     const mede = () => { lar = el.clientWidth || 1; altu = el.clientHeight || 1; R.setSize(lar, altu); cam.aspect = lar / altu; cam.updateProjectionMatrix(); };
     const ro = new ResizeObserver(mede); ro.observe(el); mede();
 
-    let dia = p.dia, pintado = '', mapaPintado = p.mapa, quadro = 0, t0 = performance.now(), proxRaio = 1500, fimRaio = 0, qn = 0, vis = true;
+    let dia = p.dia, pintado = '', mapaPintado = p.mapa, quadro = 0, t1 = 0, lento = 0, ultSel = p.sel, segura = 0, proxRaio = 1500, fimRaio = 0, qn = 0, vis = true;
     const io = new IntersectionObserver(([e]) => (vis = e.isIntersecting)); io.observe(el);
     const M = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), S3 = new THREE.Vector3(), P3 = new THREE.Vector3(), CO = new THREE.Color();
     function anda(t: number) {
-      quadro = requestAnimationFrame(anda); const dt = Math.min(0.05, (t - t0) / 1000); t0 = t;
-      if (!vis || document.hidden) return;
-      const e = est.current, s = t / 1000, k = prim && !e.vivo ? 1 : 1 - Math.exp(-dt * 3.2);
+      quadro = requestAnimationFrame(anda); let dt = 0;
+      const e = est.current; if (!vis || document.hidden || e.parado) { t1 = 0; return; }
+      // o mapa pequeno da tela inicial roda a 30 quadros e deixa folga para a rolagem e para a troca de cidade
+      if (!e.vivo) { if (e.sel !== ultSel) { ultSel = e.sel; segura = t + 420; } if (t < segura || t - t1 < 30) return; }
+      const passo = t1 ? t - t1 : 0; t1 = t; dt = Math.min(0.05, passo / 1000 || 0.016);
+      // aparelho que não acompanha: baixa a nitidez aos poucos até ficar liso
+      if (passo && passo < 300) { lento = lento * 0.95 + (passo > (e.vivo ? 24 : 45) ? 0.05 : 0); if (lento > 0.5 && nitidez > 1) { nitidez = Math.max(1, nitidez - 0.5); lento = 0; R.setPixelRatio(nitidez); mede(); } }
+      const s = t / 1000, k = prim && !e.vivo ? 1 : 1 - Math.exp(-dt * 3.2);
       dia = Math.abs(e.dia - dia) > 1.6 ? e.dia : suave(dia, e.dia, 1 - Math.exp(-dt * 5)); if (Math.abs(dia - e.dia) < 0.01) dia = e.dia;
       const chavePintura = dia.toFixed(2) + e.camada; if (chavePintura !== pintado || e.mapa !== mapaPintado) { pintado = chavePintura; mapaPintado = e.mapa; pintaCampo(dia, e.camada); }
       if (e.foco !== ultFoco) { ultFoco = e.foco; c.zoom = 1; }

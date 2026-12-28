@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { Animated, Easing, Linking, Pressable, StyleSheet, Text, View, type StyleProp, type TextProps, type ViewStyle } from 'react-native';
+import { useDeferredValue, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Animated, Easing, Linking, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type TextProps, type ViewStyle } from 'react-native';
 import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
 import { C, F } from './tema';
 import type { Tipo } from './tempo';
@@ -28,7 +28,7 @@ export type Nome = keyof typeof D;
 export const Ico = ({ n, t = 20, c = C.tinta }: { n: Nome; t?: number; c?: string }) => <Svg width={t} height={t} viewBox="0 0 24 24"><Path d={D[n]} stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill={n === 'toca' ? c : 'none'} /></Svg>;
 
 /* ícones de tempo com volume, da mesma família da logo */
-const GOTA = 'M0-26C10-10 17 0 17 10a17 17 0 0 1-34 0C-17 0-10-10 0-26Z', NUV = 'M62 190a62 62 0 0 1 6-124A92 92 0 0 1 242 48a72 72 0 0 1 78 142Z';
+const GOTA = 'M0-26C10-10 17 0 17 10a17 17 0 0 1-34 0C-17 0-10-10 0-26Z', NUV = 'M62 190a62 62 0 0 1 6-124A92 92 0 0 1 242 48a78.8 78.8 0 1 1 46 142Z';
 let serie = 0;
 export function Tempo({ tipo, dia = true, t = 34 }: { tipo: Tipo; dia?: boolean; t?: number }) {
   const id = useRef('t' + serie++).current, u = (x: string) => `url(#${id}${x})`;
@@ -42,24 +42,54 @@ export function Tempo({ tipo, dia = true, t = 34 }: { tipo: Tipo; dia?: boolean;
         <LinearGradient id={id + 'g'} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#D7F0FF" /><Stop offset="1" stopColor="#3FA9F5" /></LinearGradient>
       </Defs>
       {astro && <G transform={so ? 'translate(180 180)' : 'translate(232 112) scale(0.8)'}>{dia && Array.from({ length: 12 }, (_, k) => <Path key={k} d="M0-112V-148" transform={`rotate(${k * 30})`} stroke="#FFD24A" strokeWidth={15} strokeLinecap="round" />)}{dia ? <Circle r={86} fill={u('s')} /> : <Path d="M30-92A98 98 0 1 0 92 40 80 80 0 0 1 30-92Z" fill={u('s')} />}</G>}
-      {nuvem && <G transform="translate(-14 42)"><Path d={NUV} fill={u('n')} /><Path d="M96 78a62 62 0 0 1 60-44" fill="none" stroke="#FFFFFF" strokeOpacity={escura ? 0.4 : 1} strokeWidth={9} strokeLinecap="round" /></G>}
+      {nuvem && <G transform="translate(11 50) scale(0.92)"><Path d={NUV} fill={u('n')} /><Path d="M96 78a62 62 0 0 1 60-44" fill="none" stroke="#FFFFFF" strokeOpacity={escura ? 0.4 : 1} strokeWidth={9} strokeLinecap="round" /></G>}
       {gotas.map(([x, y]) => <Path key={x} d={GOTA} transform={`translate(${x} ${y}) translate(0 26) rotate(12) scale(1.25)`} fill={u('g')} />)}
       {tipo === 'temporal' && <Path d="M205 205 150 290H190L168 352 246 262H203L232 205Z" fill="#FFD740" />}
       {tipo === 'nevoa' && <Path d="M50 270H300M90 312H330" stroke="#DDE8F2" strokeWidth={17} strokeLinecap="round" />}
     </Svg>
   );
 }
-/** Balanço lento: dá profundidade sem cansar. */
-export function Flutua({ children, y = 7, ms = 3200 }: { children: ReactNode; y?: number; ms?: number }) {
+/* No navegador, quem anima é a placa de vídeo (CSS): a tela continua lisa mesmo quando o app está lendo dados ou montando o mapa. No aparelho, o driver nativo faz o mesmo papel. */
+export const WEB = Platform.OS === 'web';
+if (WEB && typeof document !== 'undefined' && !document.getElementById('gs-anima')) {
+  const e = document.createElement('style'); e.id = 'gs-anima';
+  const q: Record<string, string> = {
+    flutua: 'from{transform:translate3d(0,3.5px,0)}to{transform:translate3d(0,-3.5px,0)}', vivo: 'from{opacity:1}to{opacity:.3}', surge: 'from{opacity:0}to{opacity:1}',
+    direita: 'from{opacity:0;transform:translate3d(46px,0,0)}to{opacity:1;transform:none}', esquerda: 'from{opacity:0;transform:translate3d(-46px,0,0)}to{opacity:1;transform:none}',
+    cresce: 'from{transform:scale(.8)}to{transform:none}', nuvem: 'from{transform:translate3d(-100%,0,0)}to{transform:translate3d(max(100vw,500px),0,0)}',
+    chuva: 'from{transform:rotate(7deg) translate3d(0,-480px,0)}to{transform:rotate(7deg) translate3d(0,0,0)}', clarao: '0%,26%,34%,100%{opacity:0}27%{opacity:.4}28%{opacity:.05}29%{opacity:.28}',
+  };
+  e.textContent = Object.entries(q).map(([k, v]) => `@keyframes gs-${k}{${v}}`).join('') + '@media (prefers-reduced-motion:reduce){' + Object.keys(q).map((k) => `@keyframes gs-${k}{}`).join('') + '}';
+  document.head.append(e);
+}
+/** Animação por CSS, só no navegador. */
+export const css = (nome: string, ms: number, mais: object = {}): any => ({ animationName: 'gs-' + nome, animationDuration: ms + 'ms', animationFillMode: 'both', animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)', ...mais });
+const VAI = { animationIterationCount: 'infinite', animationDirection: 'alternate', animationTimingFunction: 'ease-in-out', willChange: 'transform, opacity' };
+function useVaivem(ms: number) {
   const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => { const a = Animated.loop(Animated.sequence([1, 0].map((toValue) => Animated.timing(v, { toValue, duration: ms, easing: Easing.inOut(Easing.sin), useNativeDriver: true })))); a.start(); return () => a.stop(); }, [v, ms]);
-  return <Animated.View style={{ transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [y / 2, -y / 2] }) }] }}>{children}</Animated.View>;
+  useEffect(() => { if (WEB) return; const a = Animated.loop(Animated.sequence([1, 0].map((toValue) => Animated.timing(v, { toValue, duration: ms, easing: Easing.inOut(Easing.sin), useNativeDriver: true })))); a.start(); return () => a.stop(); }, [v, ms]);
+  return v;
+}
+/** Balanço lento: dá profundidade sem cansar. */
+export function Flutua({ children }: { children: ReactNode }) {
+  const v = useVaivem(3200);
+  return WEB ? <View style={css('flutua', 3200, VAI)}>{children}</View> : <Animated.View style={{ transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [3.5, -3.5] }) }] }}>{children}</Animated.View>;
 }
 /** Ponto verde que respira: os dados estão chegando sozinhos. */
 export function Vivo() {
-  const v = useRef(new Animated.Value(1)).current;
-  useEffect(() => { const a = Animated.loop(Animated.sequence([0.3, 1].map((toValue) => Animated.timing(v, { toValue, duration: 900, easing: Easing.inOut(Easing.sin), useNativeDriver: true })))); a.start(); return () => a.stop(); }, [v]);
-  return <Animated.View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#5BE38A', opacity: v }} />;
+  const v = useVaivem(900), f = { width: 10, height: 10, borderRadius: 5, backgroundColor: '#5BE38A' };
+  return WEB ? <View style={[f, css('vivo', 900, VAI)]} /> : <Animated.View style={[f, { opacity: v.interpolate({ inputRange: [0, 1], outputRange: [1, 0.3] }) }]} />;
+}
+/** Entra deslizando de um lado. Use com key: cada chave nova entra de novo. */
+export function Entra({ de, children, style }: { de: number; children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => { if (!WEB) Animated.timing(v, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [v]);
+  return WEB ? <View style={[style, css(de > 0 ? 'direita' : de < 0 ? 'esquerda' : 'surge', 340)]}>{children}</View> : <Animated.View style={[style, { opacity: v, transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [46 * Math.sign(de), 0] }) }] }]}>{children}</Animated.View>;
+}
+/** Desenha com calma o que está embaixo: o toque responde na hora e o resto da página vem em pedaços, sem prender a tela. */
+export function Depois({ children }: { children: () => ReactNode }) {
+  const f = useDeferredValue(children);
+  return useMemo(() => <>{f()}</>, [f]);
 }
 const s = StyleSheet.create({
   vidro: { backgroundColor: C.vidro, borderRadius: 22, borderWidth: 1, borderColor: C.linha, padding: 16 }, cab: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },

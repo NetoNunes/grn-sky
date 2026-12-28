@@ -66,6 +66,12 @@ export async function previsao(c: Cidade, novo = false, desde = 0): Promise<Lido
     return lePrevisao(a, m, new Date().toISOString());
   }, novo, reserva('base', (b) => b[c.id] && solta(b[c.id])), 0.5, desde);
 }
+/** O que já dá para mostrar na hora, sem esperar a fonte: a última leitura do aparelho ou a do servidor. */
+export async function jaTem(c: Cidade): Promise<Lido<Previsao> | null> {
+  if (PREVIA) return previsao(c).catch(() => null);
+  const g = await guardado<Previsao | null>('v1:p' + c.id, null), b = await arquivo('base').catch(() => null), s = b?.[c.id] ? solta(b[c.id]) : null, v = s && (!g || s.em > g.em) ? s : g;
+  return v && !velho(v.em, 24) ? { v, velho: velho(v.em, 3) } : null;
+}
 export async function tendencia(c: Cidade, novo = false): Promise<Tendencia | null> {
   if (!PREVIA) return (await comCache('t2' + c.id, 720, async () => leTendencia(await json(SAZONAL + ll([c]) + Q.tendencia), new Date().toISOString()), novo, reserva('tendencia', (t) => t[c.id]), 60)).v;
   const t = await arquivo('tendencia', novo);
