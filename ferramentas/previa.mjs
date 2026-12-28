@@ -18,10 +18,16 @@ const extra = site ? `<meta name="description" content="Previsão do tempo, chuv
 <meta name="robots" content="noindex"><meta name="theme-color" content="#0B2C5E"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="GRN Sky"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta property="og:type" content="website"><meta property="og:site_name" content="GRN Sky"><meta property="og:title" content="GRN Sky: tempo, chuva e safra"><meta property="og:description" content="Previsão com mapa 3D para o Matopiba e todo o Brasil."><meta property="og:image" content="https://netonunes.github.io/grn-sky/capa.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="app.webmanifest"><link rel="icon" href="icones/favicon.ico" sizes="48x48"><link rel="icon" type="image/png" sizes="32x32" href="icones/aba-32.png"><link rel="icon" type="image/png" sizes="96x96" href="icones/aba-96.png"><link rel="apple-touch-icon" sizes="180x180" href="icones/toque-180.png">\n` : '';
+// abertura: aparece antes do programa chegar e avisa quando a internet está fraca ou o programa não veio. App.tsx tira quando abre
+const abre = site ? `<div id="abre"><img src="icones/app-192.png" width="96" height="96" alt="GRN Sky"><p id="abre-t" role="status">Abrindo o GRN Sky…</p><button id="abre-b" hidden onclick="location.reload()">Tentar de novo</button></div>
+<script>(function(){var f=0;function d(t){f=1;var p=document.getElementById('abre-t');if(p){p.textContent=t;document.getElementById('abre-b').hidden=false}}
+window.semPrograma=function(){d('O aplicativo não carregou. Confira a internet e tente de novo.')};addEventListener('error',function(e){if(e.message)d('O aplicativo não abriu. Tente de novo.')});
+setTimeout(function(){f||d('A internet está lenta. O aplicativo ainda está carregando.')},10000)})()</script>` : '';
+const estilo = site ? '#abre{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:28px;background:#0B2C5E;color:#fff;font:500 17px/1.4 system-ui,sans-serif;text-align:center}#abre img{border-radius:22px;animation:a 1.6s ease-in-out infinite}#abre p{margin:0;max-width:290px}#abre button{border:0;border-radius:24px;height:48px;padding:0 26px;background:#F2B632;color:#1B2338;font:600 17px system-ui,sans-serif}#abre [hidden]{display:none}@keyframes a{50%{opacity:.55}}@media(prefers-reduced-motion:reduce){#abre img{animation:none}}' : '';
 fs.writeFileSync(para + '/index.html', `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>GRN Sky</title>
 <meta name="claude:search" content="GRN Sky, previsão do tempo do Matopiba, chuva, safra e soja">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-${extra}<style>html,body,#root{height:100%;margin:0;background:#0B2C5E}#root{display:flex;flex:1}body{overflow:hidden}*{-webkit-tap-highlight-color:transparent}</style></head>
-<body><div id="root"></div><script src="./a/app.js${site ? "?v=" + v : ""}" defer></script></body></html>`);
+${extra}<style>html,body,#root{height:100%;margin:0;background:#0B2C5E}#root{display:flex;flex:1}body{overflow:hidden}*{-webkit-tap-highlight-color:transparent}${estilo}</style></head>
+<body><div id="root"></div>${abre}<script src="./a/app.js${site ? "?v=" + v : ""}"${site ? ' onerror="semPrograma()"' : ''} defer></script></body></html>`);
 console.log(anda(para).length, 'arquivos');
