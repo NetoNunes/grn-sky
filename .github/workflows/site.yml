@@ -20,8 +20,11 @@ jobs:
       # se a que está no ar tem menos de 50 minutos, reaproveita, para não repetir consulta à fonte
       - run: |
           for f in mapa base solo; do curl -sfm 40 "$NO_AR/$f.json" -o "$RUNNER_TEMP/$f.json" || true; done
-          if node -e 'const j=(f)=>JSON.parse(require("fs").readFileSync(process.env.RUNNER_TEMP+"/"+f+".json"));j("base");j("solo");process.exit(Date.now()-Date.parse(j("mapa").em)<3e6?0:1)' 2>/dev/null; then cp "$RUNNER_TEMP"/{mapa,base,solo}.json public/dados/; echo reaproveitada; else node ferramentas/fotografia.ts mapa base solo; fi
-        env: { NO_AR: 'https://netonunes.github.io/grn-sky/dados' }
+          # o que está no ar é a reserva: se a leitura nova falhar, o site não volta para uma fotografia mais antiga
+          node -e 'const fs=require("fs"),h=(p)=>{const t=fs.readFileSync(p,"utf8");JSON.parse(t);return (t.match(/20[0-9-]+T[0-9:.]+Z/g)||[""]).sort().pop()};for(const n of ["mapa","base","solo"])try{const a=process.env.RUNNER_TEMP+"/"+n+".json",b="public/dados/"+n+".json";if(h(a)>h(b))fs.copyFileSync(a,b)}catch{}'
+          velhas=$(node -e 'const fs=require("fs");console.log(["mapa","base","solo"].filter((n)=>{const t=fs.readFileSync("public/dados/"+n+".json","utf8").match(/20[0-9-]+T[0-9:.]+Z/g)||[""];return !(Date.now()-Date.parse(t.sort().pop())<3e6)}).join(" "))')
+          if [ -n "$velhas" ]; then node ferramentas/fotografia.ts $velhas; else echo reaproveitada; fi
+        env: { ABERTO: '1', NO_AR: 'https://netonunes.github.io/grn-sky/dados' }
         continue-on-error: true
         timeout-minutes: 6
       - run: node ferramentas/dolar.ts

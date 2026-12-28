@@ -12,11 +12,20 @@ const extras = 'Macaúbas,BA;Livramento de Nossa Senhora,BA;Seabra,BA;Cairu,BA;G
 const pedidas = process.argv.slice(2).filter((x) => /^\+\d{7}$/.test(x)).map((x) => +x.slice(1)).filter((i) => mun.some((m) => m[0] === i));
 const em = new Date().toISOString(), pausa = (n: number) => new Promise((r) => setTimeout(r, n));
 // A chave só existe em alguns ambientes. Sem ela, usa o endereço aberto, com menos cidades por dia.
-let C = 'https://customer-api.open-meteo.com/v1/forecast'; const ABERTO = 'https://api.open-meteo.com/v1/forecast', S = 'https://seasonal-api.open-meteo.com/v1/seasonal';
+let C = process.env.ABERTO ? 'https://api.open-meteo.com/v1/forecast' : 'https://customer-api.open-meteo.com/v1/forecast'; const ABERTO = 'https://api.open-meteo.com/v1/forecast', S = 'https://seasonal-api.open-meteo.com/v1/seasonal';
+// o endereço aberto recusa muitas leituras juntas: no máximo duas por vez, as outras esperam na fila
+let livres = 2; const fila: (() => void)[] = [];
+async function naVez<T>(f: () => Promise<T>): Promise<T> {
+  if (livres > 0) livres--; else await new Promise<void>((r) => fila.push(r));
+  try { return await f(); } finally { const p = fila.shift(); if (p) p(); else livres++; }
+}
 async function pega(base: string, pts: [number, number][], q: string, t = 0): Promise<any[]> {
-  const r = await fetch(`${base}?latitude=${pts.map((p) => p[0])}&longitude=${pts.map((p) => p[1])}${q}`, { signal: AbortSignal.timeout(40000) }).catch(() => null);
-  const j: any = r ? await r.json().catch(() => null) : null;
-  if (!j || j.error) { if (t > 6) throw Error(JSON.stringify(j)); console.log('espera', r?.status, j?.reason); if (base.includes('customer') && t > 0) { C = ABERTO; base = ABERTO; } await pausa(t ? 12000 : 2000); return pega(base, pts, q, t + 1); }
+  let st: number | undefined;
+  const j: any = await naVez(async () => {
+    const r = await fetch(`${base}?latitude=${pts.map((p) => p[0])}&longitude=${pts.map((p) => p[1])}${q}`, { signal: AbortSignal.timeout(40000) }).catch(() => null);
+    st = r?.status; return r ? r.json().catch(() => null) : null;
+  });
+  if (!j || j.error) { if (t > 6 || (!base.includes('customer') && /daily/i.test(j?.reason ?? ''))) throw Error(JSON.stringify(j)); console.log('espera', st, j?.reason); if (base.includes('customer') && (t > 0 || st === 401)) { C = ABERTO; base = ABERTO; } await pausa(t ? 12000 : 2000); return pega(base, pts, q, t + 1); }
   return Array.isArray(j) ? j : [j];
 }
 const lotes = <T,>(v: T[], n: number) => Array.from({ length: Math.ceil(v.length / n) }, (_, k) => v.slice(k * n, k * n + n));
@@ -53,4 +62,5 @@ const tarefas: Record<string, () => Promise<void>> = {
   async tendbr() { for (const [k, x] of lotes(pontos, 30).entries()) { grava('tb' + k, await tendencias(x)); console.log('tb', k); } },
 };
 const quais = process.argv.slice(2).filter((x) => !x.startsWith('+'));
-await Promise.all((quais.length ? quais : ['mapa', 'base', 'tendencia', 'solo']).map(async (n) => { const t = Date.now(); await tarefas[n](); console.log(n, 'ok', Math.round((Date.now() - t) / 1000) + 's'); }));
+// uma parte que falha não derruba as outras: cada arquivo pronto é gravado, e o comando termina com erro
+await Promise.all((quais.length ? quais : ['mapa', 'base', 'tendencia', 'solo']).map(async (n) => { const t = Date.now(); try { await tarefas[n](); console.log(n, 'ok', Math.round((Date.now() - t) / 1000) + 's'); } catch (e) { process.exitCode = 1; console.log(n, 'FALHOU', String(e)); } }));
