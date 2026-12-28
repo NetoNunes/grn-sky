@@ -4,6 +4,7 @@ import { AccessibilityInfo, Animated, Easing, StyleSheet, useWindowDimensions, V
 import Svg, { Circle, Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 import { ceu } from './tema';
 import type { Tipo } from './tempo';
+import Tempestade from './Tempestade';
 import { css, Entra, WEB } from './ui';
 
 const gira = (v: Animated.Value, ms: number) => Animated.loop(Animated.timing(v, { toValue: 1, duration: ms, easing: Easing.linear, useNativeDriver: true }));
@@ -40,19 +41,20 @@ function Clarao() {
   return WEB ? <View style={[StyleSheet.absoluteFill, { backgroundColor: '#DDE6FF' }, css('clarao', 8200, { animationIterationCount: 'infinite', animationTimingFunction: 'linear' })]} /> : <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#DDE6FF', opacity: v }]} />;
 }
 /** O céu do fundo acompanha o tempo da cidade: sol, nuvem, chuva, raio, noite com lua e estrelas. */
-export default memo(function Ceu({ tipo, dia }: { tipo: Tipo; dia: boolean }) {
+export default memo(function Ceu({ tipo, dia, raios = 0 }: { tipo: Tipo; dia: boolean; /** raios vistos nos últimos 10 minutos: quanto mais, mais o céu relampeja */ raios?: number }) {
   // ao trocar de cidade, o céu novo aparece por cima do antigo, sem corte seco
   const [l, setL] = useState([{ tipo, dia }]), u = l[l.length - 1];
   if (u.tipo !== tipo || u.dia !== dia) setL([u, { tipo, dia }]);
   useEffect(() => { if (l.length < 2) return; const t = setTimeout(() => setL((x) => x.slice(-1)), 700); return () => clearTimeout(t); }, [l]);
-  return <>{l.map((c) => <Entra key={c.tipo + c.dia} de={0} style={[StyleSheet.absoluteFill, { pointerEvents: 'none' }]}><Cena tipo={c.tipo} dia={c.dia} /></Entra>)}</>;
+  return <>{l.map((c) => <Entra key={c.tipo + c.dia} de={0} style={[StyleSheet.absoluteFill, { pointerEvents: 'none' }]}><Cena tipo={c.tipo} dia={c.dia} pausa={c.tipo !== 'temporal' ? 0 : raios > 60 ? 2.2 : raios > 15 ? 3.5 : 6} /></Entra>)}</>;
 });
-const Cena = memo(function Cena({ tipo, dia }: { tipo: Tipo; dia: boolean }) {
-  const [parado, setParado] = useState(false);
+const Cena = memo(function Cena({ tipo, dia, pausa }: { tipo: Tipo; dia: boolean; pausa: number }) {
+  const [parado, setParado] = useState(false), [sem3d, setSem3d] = useState(!WEB);
   useEffect(() => { AccessibilityInfo.isReduceMotionEnabled().then(setParado).catch(() => {}); }, []);
   const claro = tipo === 'sol' || tipo === 'parcial', nublado = tipo !== 'sol', chove = tipo === 'garoa' ? 18 : tipo === 'chuva' ? 42 : tipo === 'forte' || tipo === 'temporal' ? 75 : 0;
   const estrelas = useMemo(() => Array.from({ length: 70 }, () => [Math.random() * 430, Math.random() * 520, 0.5 + Math.random() * 1.1, 0.35 + Math.random() * 0.6]), []);
   const cor = dia ? (claro ? '#FFFFFF' : tipo === 'temporal' ? '#6F7FA6' : '#C3D2DF') : '#7C8DB3';
+  if (!sem3d && (tipo === 'temporal' || tipo === 'forte' || tipo === 'chuva')) return <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', pointerEvents: 'none' }]} aria-hidden><LinearGradient colors={ceu(tipo, dia)} style={StyleSheet.absoluteFill} /><Tempestade dia={dia} chuva={tipo === 'chuva' ? 0.6 : 1} raios={pausa} parado={parado} falhou={() => setSem3d(true)} /></View>;
   return (
     <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', pointerEvents: 'none' }]} aria-hidden>
       <LinearGradient colors={ceu(tipo, dia)} style={StyleSheet.absoluteFill} />
