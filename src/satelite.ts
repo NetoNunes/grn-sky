@@ -5,7 +5,10 @@ type HoraChuva = [seg: number, soma: number, maior: number];
 /** r: raios dos últimos 10 minutos. h: raios por hora, a até 10 km. c: chuva por hora (soma das imagens, em mm/h). u: última imagem, na cidade e a até 20 km. */
 export type SatCidade = { r?: [n10: number, n30: number, km: number, rumo: number]; h?: HoraRaio[]; c?: HoraChuva[]; u?: [aqui: number, perto: number] };
 /** raio e chuva: hora da última leitura de cada um. n: quantas imagens de chuva chegaram em cada hora. */
-export type Satelite = { raio: string | null; chuva: string | null; n: Record<string, number>; c: Record<string, SatCidade>; av?: AvisoInmet[]; av_em?: string | null };
+export type Satelite = { raio: string | null; chuva: string | null; n: Record<string, number>; c: Record<string, SatCidade>; av?: AvisoInmet[]; av_em?: string | null; dc?: AlertaDC[]; dc_em?: string | null };
+/** Alerta da Defesa Civil. e: evento; s: gravidade; h: mensagem curta; d: descrição; o: o que fazer; q: quem emitiu; i e f: começo e fim; c: cidades pedidas que estão na área. */
+export type AlertaDC = { id: string; e: string; s: string; h: string; d: string; o: string; q: string; i: string; f: string; c: string[] };
+export const NIVEL_DC: Record<string, string> = { Extreme: 'alerta extremo', Severe: 'alerta severo', Moderate: 'alerta moderado', Minor: 'alerta leve' };
 /** Aviso oficial do Inmet. d: tipo; s: severidade por extenso; n: 6 potencial, 7 perigo, 8 grande perigo; i e f: começo e fim; r: texto do Inmet; c: cidades pedidas que estão na área. */
 export type AvisoInmet = { d: string; s: string; n: number; i: string; f: string; r: string; c: string[] };
 export type Visto = { /** Código do tempo visto, ou 0 se não há chuva nem raio na cidade. */ c: number; mmh: number; raios: number; n30: number; km: number; rumo: number; perto: number; /** As duas leituras são recentes. */ completo: boolean; raioEm: string | null; chuvaEm: string | null };
@@ -81,8 +84,8 @@ export function avisoVisto(v: Visto | null): Aviso | null {
 }
 /** Junta a resposta nova: cidade pedida que voltou sem nada está limpa, e isso também é informação. */
 export function junta(a: Satelite | null, b: Satelite, pedidas: string[]): Satelite {
-  const velhos = (a?.av ?? []).map((x) => ({ ...x, c: x.c.filter((i) => !pedidas.includes(i)) })).filter((x) => x.c.length);
-  return { ...b, av: [...(b.av ?? []), ...velhos], c: { ...a?.c, ...Object.fromEntries(pedidas.map((i) => [i, b.c[i] ?? {}])) } };
+  const fica = <T extends { c: string[] }>(l?: T[]) => (l ?? []).map((x) => ({ ...x, c: x.c.filter((i) => !pedidas.includes(i)) })).filter((x) => x.c.length);
+  return { ...b, av: [...(b.av ?? []), ...fica(a?.av)], dc: [...(b.dc ?? []), ...fica(a?.dc)], c: { ...a?.c, ...Object.fromEntries(pedidas.map((i) => [i, b.c[i] ?? {}])) } };
 }
 
 /** Avisos do Inmet que valem agora ou começam nas próximas 24 horas, o mais grave primeiro. Repetido fica um só. fz: fuso da cidade, em segundos. */
@@ -96,3 +99,12 @@ export function avisosInmet(s: Satelite | null, id: number | string, agora: numb
 }
 /** Aviso calculado que repete um oficial não aparece. */
 export const repetido = (titulo: string, oficiais: { d: string }[]) => oficiais.some((o) => (titulo === 'Ar seco' && /umidade/i.test(o.d)) || (titulo === 'Calor forte' && /calor/i.test(o.d)) || (titulo === 'Chuva volumosa' && /chuva/i.test(o.d)) || (titulo === 'Risco de temporal' && /tempestade/i.test(o.d)));
+
+const PESO: Record<string, number> = { Extreme: 3, Severe: 2, Moderate: 1 };
+/** Alertas da Defesa Civil em vigor na cidade, o mais grave primeiro. Leitura com mais de 30 minutos não vale. */
+export function alertasDC(s: Satelite | null, id: number | string, agora: number): AlertaDC[] {
+  if (!s?.dc_em || agora - Date.parse(s.dc_em) > 30 * MIN) return [];
+  return (s.dc ?? []).filter((x) => x.c.includes(String(id)) && Date.parse(x.f) > agora).sort((a, b) => (PESO[b.s] ?? 0) - (PESO[a.s] ?? 0) || Date.parse(b.i) - Date.parse(a.i));
+}
+/** Só extremo e severo tomam a tela e apitam. */
+export const apitaDC = (a: AlertaDC) => (PESO[a.s] ?? 0) >= 2;

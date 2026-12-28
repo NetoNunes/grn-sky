@@ -55,3 +55,10 @@ test('avisos do Inmet: só os da cidade, em vigor ou nas próximas 24 horas, o m
   assert.deepEqual(S.avisosInmet({ ...s, av_em: '2026-12-28T12:00:00Z' }, ID, T), []);
   const j = S.junta(s, { ...real, av: [], av_em: s.av_em }, [String(ID)]); assert.deepEqual(j.av!.map((x) => x.c), [['4300059']]);
 });
+
+test('Defesa Civil: em vigor, na cidade, o mais grave primeiro; só severo e extremo apitam', () => {
+  const x = (id: string, s: string, f: string, c = String(ID)) => ({ id, e: 'CHUVAS INTENSAS', s, h: '', d: '', o: '', q: 'Defesa Civil', i: '2026-12-28T17:00:00-03:00', f, c: [c] });
+  const s = { ...real, dc_em: '2026-12-28T20:55:00Z', dc: [x('1', 'Moderate', '2026-12-28T23:00:00-03:00'), x('2', 'Extreme', '2026-12-28T23:00:00-03:00'), x('3', 'Extreme', '2026-12-28T17:30:00-03:00'), x('4', 'Extreme', '2026-12-28T23:00:00-03:00', '3550308')] };
+  const l = S.alertasDC(s, ID, T); assert.deepEqual(l.map((a) => [a.id, S.apitaDC(a)]), [['2', true], ['1', false]]);
+  assert.deepEqual(S.alertasDC({ ...s, dc_em: '2026-12-28T20:00:00Z' }, ID, T), []);
+});
