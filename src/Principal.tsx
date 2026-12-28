@@ -26,7 +26,7 @@ export default function Principal() {
   const [minhas, setMinhas] = useState<number[] | null>(null), [sel, setSel] = useState(LEM), [v, setV] = useState<{ id: number; p: Previsao; velho: boolean } | null>(null), [tend, setTend] = useState<{ id: number; t: Tendencia | null } | null>(null), [mapaLido, setMapa] = useState<Mapa | null>(null), [agoras, setAgoras] = useState<Record<string, [number, number, number]>>({}), [erro, setErro] = useState('');
   const [tela, setTela] = useState<Tela>(''), [det, setDet] = useState<{ d: string; m: Medida } | null>(null), [hora, setHora] = useState<'tempo' | 'chuva' | 'vento'>('tempo'), [puxa, setPuxa] = useState(false), [relogio, setAgora] = useState(new Date()), [ag, setAg] = useState<D.DadosAgro>(agroFixo), [fora, setFora] = useState(false), vez = useRef(0);
 
-  useEffect(() => { (async () => { const m = await D.guardado<number[]>('minhas', [LEM, 2903201, 2928901, 2911105, 2101400, 1721000, 2211209, 5218300]), s = await D.guardado<number>('sel', LEM); if (cidade(s)) setSel(s); setMinhas(m.filter((x) => cidade(x))); })(); }, []);
+  useEffect(() => { (async () => { const m = await D.minhasCidades([LEM, 2903201, 2928901, 2911105, 2101400, 1721000, 2211209, 5218300]), s = await D.guardado<number>('sel', LEM); if (cidade(s)) setSel(s); setMinhas(m.filter((x) => cidade(x))); })(); }, []);
   // cidades já lidas ficam na memória: trocar de cidade mostra tudo na hora, sem tela de espera
   const mem = useRef(new Map<number, { id: number; p: Previsao; velho: boolean }>()), tends = useRef(new Map<number, Tendencia | null>()), lado = useRef(0);
   useEffect(() => {
@@ -83,8 +83,8 @@ export default function Principal() {
     return { ...mapaLido, pts };
   }, [mapaLido, agoras, v]);
 
-  const escolhe = useCallback((c: Cidade) => { toque(); lado.current = 0; setSel(c.id); D.guarda('sel', c.id); setTela(''); roda.current?.scrollTo({ y: 0, animated: true }); }, []);
-  const muda = useCallback((c: Cidade) => { toque(); setMinhas((m) => { const n = m!.includes(c.id) ? m!.filter((x) => x !== c.id) : [...m!, c.id]; D.guarda('minhas', n); return n; }); }, []);
+  const escolhe = useCallback((c: Cidade) => { toque(); lado.current = 0; setSel(c.id); D.guardaFirme('sel', c.id); setMinhas((m) => { if (!m || m.includes(c.id)) return m; const n = [...m, c.id]; D.guardaFirme('minhas', n); return n; }); setTela(''); roda.current?.scrollTo({ y: 0, animated: true }); }, []);
+  const muda = useCallback((c: Cidade) => { toque(); setMinhas((m) => { const n = m!.includes(c.id) ? m!.filter((x) => x !== c.id) : [...m!, c.id]; D.guardaFirme('minhas', n); return n; }); }, []);
   const passa = useRef((_: number) => {}); passa.current = (d) => { const l = minhas ?? []; if (l.length < 2 && l.includes(sel)) return; const k = l.indexOf(sel), n = l[(k + d + l.length) % l.length]; if (n) { toque(); lado.current = d; setSel(n); D.guarda('sel', n); } };
   // o topo acompanha o dedo enquanto a pessoa arrasta
   const dx = useRef(new Animated.Value(0)).current, solta = () => Animated.spring(dx, { toValue: 0, useNativeDriver: false }).start();

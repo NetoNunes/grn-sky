@@ -7,7 +7,7 @@ const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 const hoje = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10), novo = (d: string, x: string) => dia(d) && d >= x && d <= hoje;
 
 const d = le('dolar');
-if (d && num(d.v) && d.v > 2 && d.v < 15 && novo(d.data, a.dolar.data)) { Object.assign(a.dolar, { v: d.v, var: dif(d.var), data: d.data, fonte: d.fonte ?? a.dolar.fonte, url: web(d.url, a.dolar.url) }); const pd = d.ptax_data ?? d.ptaxData; if (num(d.ptax) && dia(pd)) Object.assign(a.dolar, { ptax: d.ptax, ptaxData: pd }); nota.push('dólar ' + d.data); }
+if (d && num(d.v) && d.v > 2 && d.v < 15 && novo(d.data, a.dolar.data)) { Object.assign(a.dolar, { v: d.v, var: dif(d.var), data: d.data, hora: !d.situacao && /^\d\d:\d\d$/.test(d.hora) ? d.hora : '', fonte: d.fonte ?? a.dolar.fonte, url: web(d.url, a.dolar.url) }); const pd = d.ptax_data ?? d.ptaxData; if (num(d.ptax) && dia(pd)) Object.assign(a.dolar, { ptax: d.ptax, ptaxData: pd }); nota.push('dólar ' + d.data); }
 const m = le('mercado');
 if (m && Array.isArray(m.itens)) {
   const v = new Map<string, any[]>(a.bolsas.itens.map((x: any[]) => [x.slice(0, 3).join('|'), x]));

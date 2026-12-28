@@ -1,7 +1,8 @@
 name: Site do GRN Sky
 on:
   push: { branches: [main] }
-  schedule: [{ cron: '17 */2 * * *' }]
+  # o segundo horário é o do mercado: de segunda a sexta o site é montado de hora em hora, e o dólar é relido umas 9 vezes
+  schedule: [{ cron: '17 */2 * * *' }, { cron: '17 13-19/2 * * 1-5' }]
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write, actions: write }
 concurrency: { group: site, cancel-in-progress: false }
@@ -19,6 +20,9 @@ jobs:
       - run: node ferramentas/fotografia.ts mapa base
         continue-on-error: true
         timeout-minutes: 6
+      - run: node ferramentas/dolar.ts
+        continue-on-error: true
+        timeout-minutes: 2
       - run: npx tsc --noEmit
       - run: npm run site
       - uses: actions/upload-pages-artifact@v3

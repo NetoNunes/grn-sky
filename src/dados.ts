@@ -137,3 +137,15 @@ export async function contaCidades(ids: number[]) {
 }
 export async function guardado<T>(k: string, pad: T): Promise<T> { try { const s = await AsyncStorage.getItem(k); return s ? JSON.parse(s) : pad; } catch { return pad; } }
 export const guarda = (k: string, v: unknown) => { AsyncStorage.setItem(k, JSON.stringify(v)).catch(() => {}); };
+/** Escolhas da pessoa (cidades): se a memória do aparelho estiver cheia, apaga previsões guardadas para caber. Elas são lidas de novo; a escolha não. */
+export async function guardaFirme(k: string, v: unknown) {
+  const s = JSON.stringify(v);
+  try { await AsyncStorage.setItem(k, s); } catch { try { await AsyncStorage.multiRemove((await AsyncStorage.getAllKeys()).filter((x) => x.startsWith('v1:'))); await AsyncStorage.setItem(k, s); } catch { /* aparelho sem memória liberada */ } }
+  if (WEB) (globalThis as any).navigator?.storage?.persist?.().catch(() => {});
+}
+/** Cidades salvas. A prévia pode perder a memória do navegador ao fechar, então lê a cópia do banco dela. */
+export async function minhasCidades(pad: number[]) {
+  const usa = PREVIA && (globalThis as any).claude?.use;
+  if (usa) try { const l = await Promise.race([(async () => { const s = await (await usa('db'))?.doc('cidades/minhas').get(); return s?.exists ? s.data().ids : null; })(), new Promise((r) => setTimeout(() => r(null), 4000))]); if (Array.isArray(l) && l.length) return l as number[]; } catch { /* usa a do navegador */ }
+  return guardado<number[]>('minhas', pad);
+}
