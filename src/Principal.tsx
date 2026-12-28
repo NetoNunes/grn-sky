@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Image, Linking, PanResponder, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Agro } from './Agro';
+import { Agro, oesteDe } from './Agro';
 import Ceu from './Ceu';
 import { cidade, ESTADOS, focoDe, LEM, type Cidade } from './cidades';
 import { ListaCidades, TelaCidades } from './Cidades';
@@ -11,20 +11,23 @@ import * as D from './dados';
 import { Detalhe, type Medida } from './Detalhe';
 import { ArcoSol, Bussola, Lua } from './Graficos';
 import MapaChuva from './MapaChuva';
+import { Plantio } from './Plantio';
 import { Calendario, Periodo } from './Periodo';
 import { pontosDo, TelaMapa } from './TelaMapa';
 import { C } from './tema';
 import agroFixo from './dados/agro.json';
+import campoFixo from './dados/campo.json';
+import type { Campo } from './campo';
 import { agoraDe, agoraEm, avisos, desdeHoje, diaSem, dma, faseLua, frase, indiceHora, iso, janelas, mmTxt, nivelUv, nomeLua, num, pontoDe, quando, SEM, tipo, vento, type Mapa, type Previsao, type Tendencia } from './tempo';
 import { limiteMapa, limiteTempo } from './aovivo';
 import { Depois, Entra, Flutua, Fonte, Ico, Pilula, Tempo, Txt, Vidro, Vivo, type Nome } from './ui';
 
-type Tela = '' | 'mapa' | 'cidades' | 'agro';
+type Tela = '' | 'mapa' | 'cidades' | 'agro' | 'plantio';
 const toque = () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}); };
 export default function Principal() {
   const i = useSafeAreaInsets(), roda = useRef<any>(null);
   const [minhas, setMinhas] = useState<number[] | null>(null), [sel, setSel] = useState(LEM), [v, setV] = useState<{ id: number; p: Previsao; velho: boolean } | null>(null), [tend, setTend] = useState<{ id: number; t: Tendencia | null } | null>(null), [mapaLido, setMapa] = useState<Mapa | null>(null), [agoras, setAgoras] = useState<Record<string, [number, number, number]>>({}), [erro, setErro] = useState('');
-  const [tela, setTela] = useState<Tela>(''), [det, setDet] = useState<{ d: string; m: Medida } | null>(null), [hora, setHora] = useState<'tempo' | 'chuva' | 'vento'>('tempo'), [puxa, setPuxa] = useState(false), [relogio, setAgora] = useState(new Date()), [ag, setAg] = useState<D.DadosAgro>(agroFixo), [fora, setFora] = useState(false), vez = useRef(0);
+  const [tela, setTela] = useState<Tela>(''), [det, setDet] = useState<{ d: string; m: Medida } | null>(null), [hora, setHora] = useState<'tempo' | 'chuva' | 'vento'>('tempo'), [puxa, setPuxa] = useState(false), [relogio, setAgora] = useState(new Date()), [ag, setAg] = useState<D.DadosAgro>(agroFixo), [ca, setCa] = useState<Campo>(campoFixo as unknown as Campo), [fora, setFora] = useState(false), vez = useRef(0);
 
   useEffect(() => { (async () => { const m = await D.minhasCidades([LEM, 2903201, 2928901, 2911105, 2101400, 1721000, 2211209, 5218300]), s = await D.guardado<number>('sel', LEM); if (cidade(s)) setSel(s); setMinhas(m.filter((x) => cidade(x))); })(); }, []);
   // cidades já lidas ficam na memória: trocar de cidade mostra tudo na hora, sem tela de espera
@@ -47,9 +50,9 @@ export default function Principal() {
   useEffect(() => { if (minhas) le(sel); }, [sel, !minhas, le]);
   const brasil = fora || [sel, ...(minhas ?? [])].some((x) => focoDe(cidade(x)!) !== 'MATOPIBA');
   useEffect(() => { if (minhas) { D.mapa(minhas, false, brasil).then((r) => setMapa(r.v)).catch(() => {}); D.contaCidades(minhas); } }, [minhas, brasil]);
-  useEffect(() => { D.leAgro().then(setAg); }, []);
+  useEffect(() => { D.leAgro().then(setAg); D.leCampo().then(setCa); }, []);
   /** Lê tudo de novo: previsão, tendência, mapa, soja e plantio. Roda no botão. */
-  const atualiza = useCallback(async () => { setPuxa(true); await Promise.all([le(sel, true), D.mapa(minhas ?? [], true, brasil).then((r) => setMapa(r.v)).catch(() => {}), D.leAgro(true).then(setAg), new Promise((r) => setTimeout(r, 700))]); setPuxa(false); }, [le, sel, minhas, brasil]);
+  const atualiza = useCallback(async () => { setPuxa(true); await Promise.all([le(sel, true), D.mapa(minhas ?? [], true, brasil).then((r) => setMapa(r.v)).catch(() => {}), D.leAgro(true).then(setAg), D.leCampo(true).then(setCa), new Promise((r) => setTimeout(r, 700))]); setPuxa(false); }, [le, sel, minhas, brasil]);
   /** Tempo real: a cada 30 segundos confere se a fonte já tem dado mais novo que o da tela e, se tiver, troca na hora, sem ninguém tocar. */
   const feito = useRef({ agora: 0, agro: Date.now(), versao: Date.now(), toque: 0, ocupado: false });
   const pulsa = async (volta = false) => {
@@ -61,7 +64,7 @@ export default function Principal() {
       const tempo = v?.id !== id || Date.parse(v.p.em) < lt ? le(id, false, lt) : null;
       const lista = f.agora < lt ? ((f.agora = t), D.agoraDas(minhas).then(setAgoras).catch(() => {})) : null;
       const m = !mapaLido || Date.parse(mapaLido.em) < lm ? D.mapa(minhas, false, brasil, lm).then((x) => setMapa((a) => (a?.em === x.v.em ? a : x.v))).catch(() => {}) : null;
-      const s = volta || t - f.agro > 6e5 ? ((f.agro = t), D.leAgro(true).then((x) => setAg((a) => (JSON.stringify(a) === JSON.stringify(x) ? a : x)))) : null;
+      const s = volta || t - f.agro > 6e5 ? ((f.agro = t), D.leCampo(true).then((x) => setCa((a) => (a.em === x.em ? a : x))), D.leAgro(true).then((x) => setAg((a) => (JSON.stringify(a) === JSON.stringify(x) ? a : x)))) : null;
       await Promise.all([tempo, lista, m, s]);
       if (volta || (t - f.versao > 6e5 && t - f.toque > 12e4 && !tela && !det)) { f.versao = t; await D.trocaVersao(); }
     } finally { f.ocupado = false; }
@@ -90,7 +93,7 @@ export default function Principal() {
   const dx = useRef(new Animated.Value(0)).current, solta = () => Animated.spring(dx, { toValue: 0, useNativeDriver: false }).start();
   const pan = useRef(PanResponder.create({ onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 18 && Math.abs(g.dx) > Math.abs(g.dy) * 1.8, onPanResponderMove: (_, g) => dx.setValue(g.dx * 0.5), onPanResponderTerminate: () => solta(), onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > 45) { dx.setValue(0); passa.current(g.dx < 0 ? 1 : -1); } else solta(); } })).current;
 
-  const c = cidade(sel)!, vis = v?.id === sel ? v : mem.current.get(sel) ?? null, p = vis?.p ?? null, tendSel = tend?.id === sel ? tend.t : tends.current.get(sel) ?? null, temTend = tend?.id === sel || tends.current.has(sel), agora = agoraEm(p?.fz, relogio), soja = ag.oeste.itens[0] as [string, string, number, number], plantioBA = ag.plantio.culturas[0].uf.BA![0] as number, hoje = iso(agora);
+  const c = cidade(sel)!, vis = v?.id === sel ? v : mem.current.get(sel) ?? null, p = vis?.p ?? null, tendSel = tend?.id === sel ? tend.t : tends.current.get(sel) ?? null, temTend = tend?.id === sel || tends.current.has(sel), agora = agoraEm(p?.fz, relogio), oeste = oesteDe(ag, ca), soja = oeste.itens[0], plantioBA = ca.conab.culturas.find((x) => x.n === 'Soja')?.uf.BA?.[0] ?? (ag.plantio.culturas[0].uf.BA![0] as number), hoje = iso(agora);
   const dias = useMemo(() => (p ? desdeHoje(p.d, (d) => d.d, hoje) : []), [p, hoje]), a = p ? agoraDe(p, agora) : null, t = a ? tipo(a.c) : 'parcial', dia = a ? !!a.d : agora.getHours() > 5 && agora.getHours() < 18;
   const k0 = p ? Math.max(0, Math.min(p.h.t.length - 25, indiceHora(p.h, agora))) : 0, horas = p ? Array.from({ length: 25 }, (_, k) => k0 + k) : [], hj = dias[0], av = p ? avisos(dias) : [];
   const mn = Math.min(...dias.map((d) => d.n)), mx = Math.max(...dias.map((d) => d.x)), pontos = useMemo(() => pontosDo(minhas ?? []), [minhas]), diaMapa = mapa ? Math.max(0, mapa.dias.indexOf(hoje)) : 0;
@@ -166,7 +169,7 @@ export default function Principal() {
         </>}
 
         <Pressable onPress={() => { toque(); setTela('agro'); }} accessibilityRole="button" style={({ pressed }) => ({ backgroundColor: C.ouro, borderRadius: 22, padding: 16, flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.85 : 1 })}>
-          <View style={{ flex: 1.15 }}><Txt t={14} f="s" c="#4A3500">Soja, Oeste da Bahia</Txt><Txt t={27} f="b" c="#1B2338">R$ {num(soja[2], 2)}</Txt><Txt t={13} c="#3A2B00">saca, em {dma(ag.oeste.data)}</Txt></View><View style={{ flex: 1 }}><Txt t={14} f="s" c="#4A3500">Soja plantada, BA</Txt><Txt t={27} f="b" c="#1B2338">{plantioBA}%</Txt><Txt t={13} c="#3A2B00">ver todas as culturas</Txt></View><Ico n="seta" c="#1B2338" />
+          <View style={{ flex: 1.15 }}><Txt t={14} f="s" c="#4A3500">Soja, Oeste da Bahia</Txt><Txt t={27} f="b" c="#1B2338">R$ {num(soja[2], 2)}</Txt><Txt t={13} c="#3A2B00">saca, em {dma(oeste.data)}</Txt></View><View style={{ flex: 1 }}><Txt t={14} f="s" c="#4A3500">Soja plantada, BA</Txt><Txt t={27} f="b" c="#1B2338">{plantioBA}%</Txt><Txt t={13} c="#3A2B00">ver todas as culturas</Txt></View><Ico n="seta" c="#1B2338" />
         </Pressable>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}><Txt t={24} f="b" style={{ flex: 1 }} accessibilityRole="header">Cidades</Txt><Pilula on aoTocar={() => setTela('cidades')} rotulo="Adicionar cidade"><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ico n="mais" t={18} c="#1B2338" /><Txt t={15} f="s" c="#1B2338">Adicionar cidade</Txt></View></Pilula></View>
@@ -181,13 +184,14 @@ export default function Principal() {
       </ScrollView>
 
       <LinearGradient colors={['rgba(8,28,64,0)', 'rgba(8,28,64,.92)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: i.bottom + 104, pointerEvents: 'none' }} />
-      <View style={{ position: 'absolute', bottom: i.bottom + 12, alignSelf: 'center', flexDirection: 'row', backgroundColor: '#0A2048', borderRadius: 32, borderWidth: 1, borderColor: C.linha, padding: 5 }}>
-        {([['', 'Tempo', 'sol'], ['mapa', 'Mapa', 'mapa'], ['agro', 'Safra', 'safra'], ['cidades', 'Cidades', 'lista']] as [Tela, string, Nome][]).map(([k, n, ic]) => <Pressable key={n} disabled={k === 'mapa' && !mapa} onPress={() => { toque(); if (k) setTela(k); else roda.current?.scrollTo({ y: 0, animated: true }); }} accessibilityRole="button" accessibilityLabel={n} style={({ pressed }) => ({ width: 78, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: k === '' ? 'rgba(255,198,41,.18)' : 'transparent', opacity: pressed ? 0.6 : 1 })}><Ico n={ic} t={22} c={k === '' ? C.ouro : C.tinta} /><Txt t={13} f="s" c={k === '' ? C.ouro : C.tinta}>{n}</Txt></Pressable>)}
+      <View style={{ position: 'absolute', bottom: i.bottom + 12, left: 14, right: 14, maxWidth: 400, marginHorizontal: 'auto', flexDirection: 'row', justifyContent: 'center', backgroundColor: '#0A2048', borderRadius: 32, borderWidth: 1, borderColor: C.linha, padding: 5 }}>
+        {([['', 'Tempo', 'sol'], ['mapa', 'Mapa', 'mapa'], ['plantio', 'Plantio', 'trator'], ['agro', 'Safra', 'safra'], ['cidades', 'Cidades', 'lista']] as [Tela, string, Nome][]).map(([k, n, ic]) => <Pressable key={n} disabled={k === 'mapa' && !mapa} onPress={() => { toque(); if (k) setTela(k); else roda.current?.scrollTo({ y: 0, animated: true }); }} accessibilityRole="button" accessibilityLabel={n} style={({ pressed }) => ({ flex: 1, maxWidth: 78, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: k === '' ? 'rgba(255,198,41,.18)' : 'transparent', opacity: pressed ? 0.6 : 1 })}><Ico n={ic} t={22} c={k === '' ? C.ouro : C.tinta} /><Txt t={13} f="s" c={k === '' ? C.ouro : C.tinta}>{n}</Txt></Pressable>)}
       </View>
 
       {mapa && <TelaMapa aberta={tela === 'mapa'} fecha={() => setTela('')} mapa={mapa} minhas={minhas ?? []} sel={sel} pedeBrasil={() => setFora(true)} escolhe={(id) => { toque(); setSel(id); D.guarda('sel', id); }} />}
       <TelaCidades aberta={tela === 'cidades'} fecha={() => setTela('')} mapa={mapa} minhas={minhas ?? []} sel={sel} escolhe={escolhe} muda={muda} />
-      <Agro ag={ag} aberta={tela === 'agro'} fecha={() => setTela('')} />
+      <Agro ag={ag} ca={ca} aberta={tela === 'agro'} fecha={() => setTela('')} />
+      <Plantio ag={ag} ca={ca} mapa={mapa} minhas={minhas ?? []} sel={sel} aberta={tela === 'plantio'} fecha={() => setTela('')} pedeBrasil={() => setFora(true)} />
       {p && dias.length > 0 && <Detalhe v={p} dias={dias} tend={tendSel} agora={agora} dia={det?.d ?? null} med={det?.m ?? 'temp'} nome={c.nome} abre={(d, m) => { toque(); setDet({ d, m }); }} fecha={() => setDet(null)} />}
     </View>
   );

@@ -1,8 +1,8 @@
 name: Site do GRN Sky
 on:
   push: { branches: [main] }
-  # o segundo horário é o do mercado: de segunda a sexta o site é montado de hora em hora, e o dólar é relido umas 9 vezes
-  schedule: [{ cron: '17 */2 * * *' }, { cron: '17 13-19/2 * * 1-5' }]
+  # de hora em hora: notícias, Conab, preços do Oeste, El Niño, dólar e previsão são relidos a cada montagem
+  schedule: [{ cron: '17 * * * *' }]
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write, actions: write }
 concurrency: { group: site, cancel-in-progress: false }
@@ -17,12 +17,15 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       # fotografia de reserva: se a fonte falhar, o site sai com a última que estiver no repositório
-      - run: node ferramentas/fotografia.ts mapa base
+      - run: node ferramentas/fotografia.ts mapa base solo
         continue-on-error: true
         timeout-minutes: 6
       - run: node ferramentas/dolar.ts
         continue-on-error: true
         timeout-minutes: 2
+      - run: node ferramentas/campo.ts
+        continue-on-error: true
+        timeout-minutes: 3
       - run: npx tsc --noEmit
       - run: npm run site
       - uses: actions/upload-pages-artifact@v3

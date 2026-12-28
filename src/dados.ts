@@ -3,8 +3,11 @@ import { Platform } from 'react-native';
 import { rodadaPronta } from './aovivo';
 import { cidade, MUN, PONTOS, TODAS_FIXAS, type Cidade } from './cidades';
 import agro from './dados/agro.json';
+import campo from './dados/campo.json';
 import malha from './dados/malha.json';
 import pontos from './dados/pontos.json';
+import type { Campo } from './campo';
+import { leSolo, Q_SOLO, type Solo } from './plantio';
 import { leMapa, lePrevisao, leTendencia, perto, pontoDe, Q, solta, type Curta, type Mapa, type Previsao, type Tendencia } from './tempo';
 
 /** Dentro do Claude a página não alcança a internet e lê uma fotografia. No site e no aplicativo instalado a previsão é ao vivo. */
@@ -104,6 +107,18 @@ export async function mapa(minhas: number[], novo = false, brasil = false, desde
 export type DadosAgro = typeof agro;
 /** Soja, plantio, bolsas e dólar. A prévia recebe um arquivo novo no início e no fim do dia. */
 export const leAgro = async (novo = false): Promise<DadosAgro> => arquivo('agro', novo).catch(() => agro);
+
+/** Conab, El Niño, notícias e preços do Oeste: o servidor confere as fontes de hora em hora. */
+export const leCampo = async (novo = false): Promise<Campo> => arquivo('campo', novo).catch(() => campo as unknown as Campo);
+export type Areas = { ano: number; fonte: string; url: string; c: string[]; br: number[]; oe: number[]; oeste: number[]; m: Record<string, number[]> };
+/** Área plantada de cada município, do IBGE. Só é lida quando a aba Plantio abre. */
+export const leAreas = (): Promise<Areas> => arquivo('area');
+/** Chuva dos últimos 30 dias e solo da cidade. Na prévia vale o ponto guardado mais próximo. */
+export async function solo(c: Cidade, novo = false): Promise<{ s: Solo; de?: string } | null> {
+  const guardada = async () => { const t = await arquivo('solo', novo), q = Object.keys(t).map((i) => cidade(+i)!).filter(Boolean), [p, km] = t[c.id] ? [c, 0] : perto(q, c.la, c.lo); return km > 90 ? null : { s: t[p.id] as Solo, de: km ? `${p.nome}, a ${km} km` : undefined }; };
+  if (PREVIA) return guardada().catch(() => null);
+  try { return { s: (await comCache('s' + c.id, 180, async () => leSolo(await json(API + ll([c]) + Q_SOLO), new Date().toISOString()), novo, undefined, 30)).v }; } catch { return guardada().catch(() => null); }
+}
 
 type Agora = [temp: number, codigo: number, dia: number];
 /** Tempo de agora das cidades da pessoa, em uma leitura pequena. */

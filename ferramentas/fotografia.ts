@@ -1,5 +1,6 @@
 // Tira a fotografia dos dados para a prévia web: node ferramentas/fotografia.ts
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { leSolo, Q_SOLO } from '../src/plantio.ts';
 import { Q, aperta, lePrevisao, leMapa, leTendencia } from '../src/tempo.ts';
 type M = [number, string, string, number, number];
 const le = (n: string) => JSON.parse(readFileSync(n, 'utf8'));
@@ -41,6 +42,8 @@ const tarefas: Record<string, () => Promise<void>> = {
   },
   async base() { grava('base', await previsoes(vivas())); },
   async tendencia() { grava('tendencia', await tendencias(vivas())); },
+  /** Chuva dos últimos 30 dias e solo, para a aba Plantio. */
+  async solo() { const o: Record<string, unknown> = {}; await Promise.all(lotes(vivas(), 25).map(async (x) => { const j = await pega(C, x.map(ll), Q_SOLO); x.forEach((i, k) => (o[i] = leSolo(j[k], em))); })); grava('solo', o); },
   /** Os 5.571 municípios, 120 por arquivo, na ordem de municipios.json. */
   async brasil() {
     const g = lotes(mun.map((m) => m[0]), 120), feito = (k: number) => { try { return Date.now() - statSync(`public/dados/m${k}.json`).mtimeMs < 6 * 36e5 && readFileSync(`public/dados/m${k}.json`, 'utf8').includes('":["20'); } catch { return false; } };
@@ -50,4 +53,4 @@ const tarefas: Record<string, () => Promise<void>> = {
   async tendbr() { for (const [k, x] of lotes(pontos, 30).entries()) { grava('tb' + k, await tendencias(x)); console.log('tb', k); } },
 };
 const quais = process.argv.slice(2).filter((x) => !x.startsWith('+'));
-await Promise.all((quais.length ? quais : ['mapa', 'base', 'tendencia']).map(async (n) => { const t = Date.now(); await tarefas[n](); console.log(n, 'ok', Math.round((Date.now() - t) / 1000) + 's'); }));
+await Promise.all((quais.length ? quais : ['mapa', 'base', 'tendencia', 'solo']).map(async (n) => { const t = Date.now(); await tarefas[n](); console.log(n, 'ok', Math.round((Date.now() - t) / 1000) + 's'); }));
