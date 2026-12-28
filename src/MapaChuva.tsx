@@ -36,8 +36,8 @@ const suave = (a: number, b: number, k: number) => a + (b - a) * k;
 export default function MapaChuva(p: Props) {
   const caixa = useRef<HTMLDivElement>(null), rot = useRef<HTMLDivElement>(null), est = useRef(p);
   est.current = p;
-  /* no celular as propriedades chegam copiadas a cada toque: só refaz a cena quando o conteúdo muda */
-  const chaveDados = p.mapa.em + '|' + p.pontos.filter((q) => p.mapa.pts[q.id]).map((q) => q.id + (q.m ? 'm' : '')).join();
+  /* a cena só é refeita quando mudam as cidades. Dado novo entra na cena aberta: colunas e nuvens andam até o valor novo, sem piscar e sem mexer na câmera */
+  const chaveDados = p.pontos.filter((q) => p.mapa.pts[q.id]).map((q) => q.id + (q.m ? 'm' : '')).join();
   useEffect(() => {
     const el = caixa.current!, rotulos = rot.current!;
     let R: THREE.WebGLRenderer;
@@ -90,8 +90,8 @@ export default function MapaChuva(p: Props) {
       let s = 0; b.forEach(([d]) => (s += 1 / (d + 0.08)));
       b.forEach(([d, i], k) => { qi[(y * W + x) * K + k] = i; qw[(y * W + x) * K + k] = 1 / (d + 0.08) / s; });
     }
-    const val = new Float32Array(NP);
-    const valor = (i: number, d: number, c: Camada) => { const t = est.current.mapa.pts[pts[i].id], v = c === 'chuva' ? t.mm : c === 'chance' ? t.p : t.x, a = Math.min(Math.floor(d), v.length - 1), b = Math.min(a + 1, v.length - 1); return suave(v[a], v[b], d - Math.floor(d)); };
+    const val = new Float32Array(NP), pts0 = p.mapa.pts;
+    const valor = (i: number, d: number, c: Camada) => { const t = est.current.mapa.pts[pts[i].id] ?? pts0[pts[i].id], v = c === 'chuva' ? t.mm : c === 'chance' ? t.p : t.x, a = Math.min(Math.floor(d), v.length - 1), b = Math.min(a + 1, v.length - 1); return suave(v[a], v[b], d - Math.floor(d)); };
     function pintaCampo(d: number, c: Camada) {
       for (let i = 0; i < NP; i++) val[i] = valor(i, d, c);
       const e = ESCALA[c], px = img.data;
@@ -143,7 +143,7 @@ export default function MapaChuva(p: Props) {
     const mede = () => { lar = el.clientWidth || 1; altu = el.clientHeight || 1; R.setSize(lar, altu); cam.aspect = lar / altu; cam.updateProjectionMatrix(); };
     const ro = new ResizeObserver(mede); ro.observe(el); mede();
 
-    let dia = p.dia, pintado = '', quadro = 0, t0 = performance.now(), proxRaio = 1500, fimRaio = 0, qn = 0, vis = true;
+    let dia = p.dia, pintado = '', mapaPintado = p.mapa, quadro = 0, t0 = performance.now(), proxRaio = 1500, fimRaio = 0, qn = 0, vis = true;
     const io = new IntersectionObserver(([e]) => (vis = e.isIntersecting)); io.observe(el);
     const M = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), S3 = new THREE.Vector3(), P3 = new THREE.Vector3(), CO = new THREE.Color();
     function anda(t: number) {
@@ -151,7 +151,7 @@ export default function MapaChuva(p: Props) {
       if (!vis || document.hidden) return;
       const e = est.current, s = t / 1000, k = prim && !e.vivo ? 1 : 1 - Math.exp(-dt * 3.2);
       dia = Math.abs(e.dia - dia) > 1.6 ? e.dia : suave(dia, e.dia, 1 - Math.exp(-dt * 5)); if (Math.abs(dia - e.dia) < 0.01) dia = e.dia;
-      const chavePintura = dia.toFixed(2) + e.camada; if (chavePintura !== pintado) { pintado = chavePintura; pintaCampo(dia, e.camada); }
+      const chavePintura = dia.toFixed(2) + e.camada; if (chavePintura !== pintado || e.mapa !== mapaPintado) { pintado = chavePintura; mapaPintado = e.mapa; pintaCampo(dia, e.camada); }
       if (e.foco !== ultFoco) { ultFoco = e.foco; c.zoom = 1; }
       const f = FOCO[e.foco] ?? FOCO.MATOPIBA, tT = e.vivo ? 118 : 26, tB = e.vivo ? 240 : 70, V = 2 * Math.tan((cam.fov * Math.PI) / 360), perto = f[4] * Math.max((f[1] - f[0]) / (V * cam.aspect), ((f[3] - f[2]) * Math.sin(c.el) * altu) / (V * Math.max(120, altu - tT - tB)));
       cam.setViewOffset(lar, altu, 0, (tB - tT) / 2, lar, altu); nevoa.near = c.dist * 1.35; nevoa.far = c.dist * 2.6;
@@ -166,7 +166,7 @@ export default function MapaChuva(p: Props) {
       const calor = e.camada === 'calor';
       let nt = 0, ng = 0; const temporais: number[] = [];
       for (let i = 0; i < NP; i++) {
-        const mm = valor(i, dia, 'chuva'), pr = valor(i, dia, 'chance'), cod = e.mapa.pts[pts[i].id].c[Math.round(dia)] ?? 0, forte = cod >= 95 && pr >= 45;
+        const mm = valor(i, dia, 'chuva'), pr = valor(i, dia, 'chance'), cod = (e.mapa.pts[pts[i].id] ?? pts0[pts[i].id]).c[Math.round(dia)] ?? 0, forte = cod >= 95 && pr >= 45;
         const alvo = calor || !perto2(pts[i]) ? 0 : mm >= 1 && pr >= 30 ? (0.5 + Math.min(mm, 40) / 55) * nuv : cod === 3 && pr >= 25 ? 0.36 * nuv : 0;
         esc[i] = suave(esc[i], alvo, k); escuro[i] = suave(escuro[i], forte ? 0.62 : Math.min(mm / 60, 0.45), k);
         if (forte && mm >= 3 && alvo) temporais.push(i);

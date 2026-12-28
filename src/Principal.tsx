@@ -15,32 +15,62 @@ import { Calendario, Periodo } from './Periodo';
 import { pontosDo, TelaMapa } from './TelaMapa';
 import { C } from './tema';
 import agroFixo from './dados/agro.json';
-import { agoraDe, agoraEm, avisos, desdeHoje, diaSem, dma, faseLua, frase, indiceHora, iso, janelas, mmTxt, nivelUv, nomeLua, num, quando, SEM, tipo, vento, type Mapa, type Previsao, type Tendencia } from './tempo';
-import { Flutua, Fonte, Ico, Pilula, Tempo, Txt, Vidro, type Nome } from './ui';
+import { agoraDe, agoraEm, avisos, desdeHoje, diaSem, dma, faseLua, frase, indiceHora, iso, janelas, mmTxt, nivelUv, nomeLua, num, pontoDe, quando, SEM, tipo, vento, type Mapa, type Previsao, type Tendencia } from './tempo';
+import { limiteMapa, limiteTempo } from './aovivo';
+import { Flutua, Fonte, Ico, Pilula, Tempo, Txt, Vidro, Vivo, type Nome } from './ui';
 
 type Tela = '' | 'mapa' | 'cidades' | 'agro';
 const toque = () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}); };
 export default function Principal() {
   const i = useSafeAreaInsets(), roda = useRef<any>(null);
-  const [minhas, setMinhas] = useState<number[] | null>(null), [sel, setSel] = useState(LEM), [v, setV] = useState<{ id: number; p: Previsao; velho: boolean } | null>(null), [tend, setTend] = useState<{ id: number; t: Tendencia | null } | null>(null), [mapa, setMapa] = useState<Mapa | null>(null), [erro, setErro] = useState('');
+  const [minhas, setMinhas] = useState<number[] | null>(null), [sel, setSel] = useState(LEM), [v, setV] = useState<{ id: number; p: Previsao; velho: boolean } | null>(null), [tend, setTend] = useState<{ id: number; t: Tendencia | null } | null>(null), [mapaLido, setMapa] = useState<Mapa | null>(null), [agoras, setAgoras] = useState<Record<string, [number, number, number]>>({}), [erro, setErro] = useState('');
   const [tela, setTela] = useState<Tela>(''), [det, setDet] = useState<{ d: string; m: Medida } | null>(null), [hora, setHora] = useState<'tempo' | 'chuva' | 'vento'>('tempo'), [puxa, setPuxa] = useState(false), [relogio, setAgora] = useState(new Date()), [ag, setAg] = useState<D.DadosAgro>(agroFixo), [fora, setFora] = useState(false), vez = useRef(0);
 
   useEffect(() => { (async () => { const m = await D.guardado<number[]>('minhas', [LEM, 2903201, 2928901, 2911105, 2101400, 1721000, 2211209, 5218300]), s = await D.guardado<number>('sel', LEM); if (cidade(s)) setSel(s); setMinhas(m.filter((x) => cidade(x))); })(); }, []);
-  const le = useCallback(async (id: number, novo = false) => {
+  const le = useCallback(async (id: number, novo = false, desde = 0) => {
     const c = cidade(id)!, n = ++vez.current; setErro('');
     D.tendencia(c, novo).catch(() => null).then((t) => { if (n === vez.current) setTend({ id, t }); });
-    try { const r = await D.previsao(c, novo); if (n === vez.current) { setV({ id, p: r.v, velho: r.velho }); setAgora(new Date()); } }
+    try { const r = await D.previsao(c, novo, desde); if (n === vez.current) { setV({ id, p: r.v, velho: r.velho }); setAgora(new Date()); } }
     catch { if (n === vez.current) setErro('Não consegui ler a previsão. Confira a internet e tente de novo.'); }
   }, []);
   useEffect(() => { if (minhas) le(sel); }, [sel, !minhas, le]);
   const brasil = fora || [sel, ...(minhas ?? [])].some((x) => focoDe(cidade(x)!) !== 'MATOPIBA');
   useEffect(() => { if (minhas) { D.mapa(minhas, false, brasil).then((r) => setMapa(r.v)).catch(() => {}); D.contaCidades(minhas); } }, [minhas, brasil]);
   useEffect(() => { D.leAgro().then(setAg); }, []);
-  /** Lê tudo de novo: previsão, tendência, mapa, soja e plantio. Roda no botão e sozinha a cada 1 hora. */
+  /** Lê tudo de novo: previsão, tendência, mapa, soja e plantio. Roda no botão. */
   const atualiza = useCallback(async () => { setPuxa(true); await Promise.all([le(sel, true), D.mapa(minhas ?? [], true, brasil).then((r) => setMapa(r.v)).catch(() => {}), D.leAgro(true).then(setAg), new Promise((r) => setTimeout(r, 700))]); setPuxa(false); }, [le, sel, minhas, brasil]);
+  /** Tempo real: a cada 30 segundos confere se a fonte já tem dado mais novo que o da tela e, se tiver, troca na hora, sem ninguém tocar. */
+  const feito = useRef({ agora: 0, agro: Date.now(), versao: Date.now(), toque: 0, ocupado: false });
+  const pulsa = async (volta = false) => {
+    const f = feito.current; setAgora(new Date());
+    if (!minhas || f.ocupado || AppState.currentState !== 'active') return;
+    f.ocupado = true;
+    try {
+      const r = await D.rodada(), t = Date.now(), lt = limiteTempo(t, r), lm = limiteMapa(t, r), id = sel;
+      const tempo = v?.id !== id || Date.parse(v.p.em) < lt ? le(id, false, lt) : null;
+      const lista = f.agora < lt ? ((f.agora = t), D.agoraDas(minhas).then(setAgoras).catch(() => {})) : null;
+      const m = !mapaLido || Date.parse(mapaLido.em) < lm ? D.mapa(minhas, false, brasil, lm).then((x) => setMapa((a) => (a?.em === x.v.em ? a : x.v))).catch(() => {}) : null;
+      const s = volta || t - f.agro > 6e5 ? ((f.agro = t), D.leAgro(true).then((x) => setAg((a) => (JSON.stringify(a) === JSON.stringify(x) ? a : x)))) : null;
+      await Promise.all([tempo, lista, m, s]);
+      if (volta || (t - f.versao > 6e5 && t - f.toque > 12e4 && !tela && !det)) { f.versao = t; await D.trocaVersao(); }
+    } finally { f.ocupado = false; }
+  };
+  const pulso = useRef(pulsa); pulso.current = pulsa;
   const cada = useRef(atualiza); cada.current = atualiza;
-  useEffect(() => { const t = setInterval(() => cada.current(), 36e5); return () => clearInterval(t); }, []);
-  useEffect(() => { const s = AppState.addEventListener('change', (e) => { if (e === 'active') le(sel); }), t = setInterval(() => setAgora(new Date()), 6e4); return () => { s.remove(); clearInterval(t); }; }, [sel, le]);
+  useEffect(() => {
+    // dentro do Claude não há internet: a prévia só relê a fotografia, de hora em hora
+    if (D.PREVIA) { const a = setInterval(() => cada.current(), 36e5), b = setInterval(() => setAgora(new Date()), 6e4); return () => { clearInterval(a); clearInterval(b); }; }
+    const t = setInterval(() => pulso.current(), 3e4), s = AppState.addEventListener('change', (e) => { if (e === 'active') pulso.current(true); });
+    return () => { clearInterval(t); s.remove(); };
+  }, []);
+  /** O mapa, a lista de cidades e a tela principal mostram sempre o mesmo número. */
+  const mapa = useMemo(() => {
+    if (!mapaLido) return null;
+    const pts = { ...mapaLido.pts };
+    for (const [k, a] of Object.entries(agoras)) if (pts[k]) pts[k] = { ...pts[k], a };
+    if (v && v.p.d[0]?.d === mapaLido.dias[0] && v.p.d.length >= mapaLido.dias.length) pts[v.id] = pontoDe(v.p);
+    return { ...mapaLido, pts };
+  }, [mapaLido, agoras, v]);
 
   const escolhe = useCallback((c: Cidade) => { toque(); setSel(c.id); D.guarda('sel', c.id); setTela(''); roda.current?.scrollTo({ y: 0, animated: true }); }, []);
   const muda = useCallback((c: Cidade) => { toque(); setMinhas((m) => { const n = m!.includes(c.id) ? m!.filter((x) => x !== c.id) : [...m!, c.id]; D.guarda('minhas', n); return n; }); }, []);
@@ -52,9 +82,10 @@ export default function Principal() {
   const k0 = p ? Math.max(0, Math.min(p.h.t.length - 25, indiceHora(p.h, agora))) : 0, horas = p ? Array.from({ length: 25 }, (_, k) => k0 + k) : [], hj = dias[0], av = p ? avisos(dias) : [];
   const mn = Math.min(...dias.map((d) => d.n)), mx = Math.max(...dias.map((d) => d.x)), pontos = useMemo(() => pontosDo(minhas ?? []), [minhas]), diaMapa = mapa ? Math.max(0, mapa.dias.indexOf(hoje)) : 0;
   const abre = (m: Medida, d = hj?.d) => { toque(); setDet({ d, m }); }, jan = p ? janelas(p.h, k0, Math.min(k0 + 24, p.h.t.length)) : [], hh = (k: number) => String(k % 24).padStart(2, '0') + 'h', lua = faseLua(agora), prox = dias.find((d) => d.mm >= 1);
+  const aoVivo = !D.PREVIA && !!p && !v?.velho && relogio.getTime() - Date.parse(p.em) < 20 * 6e4;
   const larg = { flexBasis: '47%', flexGrow: 1, minHeight: 168 } as const;
   return (
-    <View style={{ flex: 1, backgroundColor: '#0B2C5E' }}>
+    <View style={{ flex: 1, backgroundColor: '#0B2C5E' }} onTouchStart={() => { feito.current.toque = Date.now(); }}>
       <Ceu tipo={t} dia={dia} />
       <ScrollView ref={roda} showsVerticalScrollIndicator={false} refreshControl={Platform.OS === 'web' ? undefined : <RefreshControl refreshing={puxa} tintColor="#FFFFFF" onRefresh={() => { toque(); atualiza(); }} />}
         contentContainerStyle={{ width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: 14, paddingTop: i.top + 8, paddingBottom: i.bottom + 108, gap: 14 }}>
@@ -64,7 +95,7 @@ export default function Principal() {
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Txt t={14} f="m" c={C.fraca} style={{ flex: 1 }}>{puxa ? 'Buscando informações novas...' : p ? `Atualizado em ${quando(p.em)}` : ''}</Txt>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>{aoVivo && !puxa && <Vivo />}<Txt t={14} f="m" c={C.fraca} style={{ flexShrink: 1 }}>{puxa ? 'Buscando informações novas...' : !p ? '' : aoVivo ? `Ao vivo, atualizado às ${quando(p.em).slice(-5)}` : `Atualizado em ${quando(p.em)}`}</Txt></View>
           <Pressable onPress={() => { toque(); if (!puxa) atualiza(); }} accessibilityRole="button" accessibilityLabel="Atualizar todas as previsões" accessibilityState={{ busy: puxa }} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 7, height: 44, paddingHorizontal: 16, borderRadius: 22, backgroundColor: C.ouro, opacity: pressed || puxa ? 0.7 : 1 })}>{puxa ? <ActivityIndicator size="small" color="#1B2338" /> : <Ico n="atualiza" t={19} c="#1B2338" />}<Txt t={15} f="b" c="#1B2338">Atualizar</Txt></Pressable>
         </View>
 
@@ -131,7 +162,7 @@ export default function Principal() {
         <View style={{ borderRadius: 24, overflow: 'hidden', backgroundColor: 'rgba(6,20,48,.72)', borderWidth: 1, borderColor: 'rgba(255,198,41,.45)', padding: 22, alignItems: 'center', gap: 18, marginTop: 8 }}>
           <Image source={require('../assets/grupo.png')} accessibilityLabel="Grupo Robinson Nunes" resizeMode="contain" style={{ width: '88%', height: 92 }} /><View style={{ height: 1.5, width: '70%', backgroundColor: C.ouro, opacity: 0.6 }} /><Image source={require('../assets/construtora.png')} accessibilityLabel="GRN Construtora e Incorporadora" resizeMode="contain" style={{ width: '56%', height: 88 }} />
         </View>
-        <View style={{ gap: 5, paddingHorizontal: 4 }}><Fonte antes="Previsão:" nome="Open-Meteo, CC BY 4.0" url="https://open-meteo.com/" />{p && <Txt t={13} c={C.leve}>Lida em {quando(p.em)}. Com o aplicativo aberto, ela se renova sozinha a cada 1 hora.</Txt>}<Txt t={13} c={C.leve}>Previsão é estimativa: confirme antes de decidir plantio, colheita ou entrega. O aplicativo não tem propaganda e guarda suas cidades só neste aparelho.</Txt></View>
+        <View style={{ gap: 5, paddingHorizontal: 4 }}><Fonte antes="Previsão:" nome="Open-Meteo, CC BY 4.0" url="https://open-meteo.com/" />{p && <Txt t={13} c={C.leve}>Lida em {quando(p.em)}. {D.PREVIA ? 'Na prévia, a previsão chega duas vezes por dia. No site, ela se atualiza sozinha.' : 'O tempo de agora se atualiza sozinho a cada 15 minutos, e a previsão e o mapa quando os centros de meteorologia publicam dados novos.'}</Txt>}<Txt t={13} c={C.leve}>Previsão é estimativa: confirme antes de decidir plantio, colheita ou entrega. O aplicativo não tem propaganda e guarda suas cidades só neste aparelho.</Txt></View>
       </ScrollView>
 
       <LinearGradient colors={['rgba(8,28,64,0)', 'rgba(8,28,64,.92)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: i.bottom + 104, pointerEvents: 'none' }} />

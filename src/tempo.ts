@@ -33,6 +33,7 @@ export const HORARIO = 'temperature_2m,relative_humidity_2m,precipitation_probab
 export const AGORA = 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,visibility,dew_point_2m';
 export const Q = {
   previsao: `&current=${AGORA}&hourly=${HORARIO}&daily=${DIARIO}&forecast_days=15&timezone=auto`,
+  agora: '&current=temperature_2m,weather_code,is_day&timezone=auto',
   modelos: `&daily=precipitation_sum&models=${MODELOS.join(',')}&forecast_days=15&timezone=auto`,
   tendencia: '&daily=precipitation_sum,temperature_2m_max,temperature_2m_min&forecast_days=91&timezone=auto',
   mapa: '&current=temperature_2m,weather_code,is_day&daily=precipitation_sum,precipitation_probability_max,weather_code,temperature_2m_max,temperature_2m_min&forecast_days=15&timezone=America%2FBahia',

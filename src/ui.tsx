@@ -55,6 +55,12 @@ export function Flutua({ children, y = 7, ms = 3200 }: { children: ReactNode; y?
   useEffect(() => { const a = Animated.loop(Animated.sequence([1, 0].map((toValue) => Animated.timing(v, { toValue, duration: ms, easing: Easing.inOut(Easing.sin), useNativeDriver: true })))); a.start(); return () => a.stop(); }, [v, ms]);
   return <Animated.View style={{ transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [y / 2, -y / 2] }) }] }}>{children}</Animated.View>;
 }
+/** Ponto verde que respira: os dados estão chegando sozinhos. */
+export function Vivo() {
+  const v = useRef(new Animated.Value(1)).current;
+  useEffect(() => { const a = Animated.loop(Animated.sequence([0.3, 1].map((toValue) => Animated.timing(v, { toValue, duration: 900, easing: Easing.inOut(Easing.sin), useNativeDriver: true })))); a.start(); return () => a.stop(); }, [v]);
+  return <Animated.View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#5BE38A', opacity: v }} />;
+}
 const s = StyleSheet.create({
   vidro: { backgroundColor: C.vidro, borderRadius: 22, borderWidth: 1, borderColor: C.linha, padding: 16 }, cab: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
   pil: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: 'rgba(255,255,255,.13)', alignItems: 'center', justifyContent: 'center' }, pilOn: { backgroundColor: C.ouro },
