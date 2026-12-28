@@ -4,19 +4,20 @@ import { KeyboardAvoidingView, Platform, Pressable, TextInput, View } from 'reac
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { busca, cidade, ESTADOS, FIXAS, type Cidade } from './cidades';
 import { Folha } from './Folha';
+import { fraseVivo } from './satelite';
 import { C, ceu, F } from './tema';
 import { frase, iso, tipo, type Mapa } from './tempo';
 import { Ico, Pilula, Tempo, Txt } from './ui';
 
 type Pr = { mapa: Mapa | null; minhas: number[]; sel: number; escolhe: (c: Cidade) => void; muda: (c: Cidade) => void };
 export function CartaoCidade({ c, mapa, on, minha, escolhe, muda }: { c: Cidade; mapa: Mapa | null; on: boolean; minha: boolean; escolhe: Pr['escolhe']; muda: Pr['muda'] }) {
-  const p = mapa?.pts[c.id], k = mapa ? Math.max(0, mapa.dias.indexOf(iso(new Date()))) : 0, t = p ? tipo(p.c[k]) : 'parcial', s7 = p ? p.mm.slice(k, k + 7).reduce((a, b) => a + b, 0) : 0;
+  const p = mapa?.pts[c.id], k = mapa ? Math.max(0, mapa.dias.indexOf(iso(new Date()))) : 0, t = p ? tipo(p.vivo ?? p.c[k]) : 'parcial', s7 = p ? p.mm.slice(k, k + 7).reduce((a, b) => a + b, 0) : 0;
   return (
     <View style={{ borderRadius: 20, overflow: 'hidden', borderWidth: on ? 2.5 : 1, borderColor: on ? C.ouro : C.linha }}>
       <LinearGradient colors={ceu(t, p ? !!p.a[2] : true)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flexDirection: 'row', alignItems: 'center' }}>
         <Pressable onPress={() => escolhe(c)} accessibilityRole="button" accessibilityLabel={`${c.nome}, ${c.uf}. ${p ? `Máxima ${p.x[k]} graus, ${p.p[k]}% de chance de chuva` : ''}`} style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13, paddingRight: 4, opacity: pressed ? 0.75 : 1 })}>
           <Tempo tipo={t} t={46} />
-          <View style={{ flex: 1 }}><Txt t={c.nome.length > 19 ? 15.5 : 18} f="b" numberOfLines={1}>{c.nome}{c.uf in FIXAS ? '' : `, ${c.uf}`}</Txt><Txt t={14} c={C.fraca} numberOfLines={1}>{p ? frase[t] : 'Carregando'}</Txt>{p && <Txt t={14} f="s" c="#D3F0FF">{p.p[k]}% hoje, {Math.round(s7)} mm em 7 dias</Txt>}</View>
+          <View style={{ flex: 1 }}><Txt t={c.nome.length > 19 ? 15.5 : 18} f="b" numberOfLines={1}>{c.nome}{c.uf in FIXAS ? '' : `, ${c.uf}`}</Txt><Txt t={14} c={C.fraca} numberOfLines={1}>{p ? (p.vivo ? fraseVivo(p.vivo) : frase[t]) : 'Carregando'}</Txt>{p && <Txt t={14} f="s" c="#D3F0FF">{p.p[k]}% hoje, {Math.round(s7)} mm em 7 dias</Txt>}</View>
           {p && <View style={{ alignItems: 'flex-end' }}><Txt t={30} f="m">{p.x[k]}°</Txt><Txt t={14} c={C.fraca}>mín. {p.n[k]}°</Txt></View>}
         </Pressable>
         <Pressable onPress={() => muda(c)} accessibilityRole="button" accessibilityLabel={minha ? `Tirar ${c.nome} das minhas cidades` : `Adicionar ${c.nome} às minhas cidades`} style={{ width: 46, minHeight: 60, alignItems: 'center', justifyContent: 'center' }}><Ico n={minha ? 'tirar' : 'mais'} t={22} c={minha ? C.fraca : C.ouro} /></Pressable>

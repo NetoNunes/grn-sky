@@ -9,7 +9,7 @@ import type { Mapa } from './tempo';
 export type Camada = 'chuva' | 'chance' | 'calor';
 /** m: cidade da pessoa. f: uma das 41 fixas. */
 type Ponto = { id: string; la: number; lo: number; nome?: string; uf?: string; m?: boolean; f?: boolean };
-type Props = { mapa: Mapa; pontos: Ponto[]; sel: string; dia: number; camada: Camada; foco: string; vivo: boolean; parado?: boolean; aoTocar?: (id: string) => Promise<void>; dom?: import('expo/dom').DOMProps };
+type Props = { mapa: Mapa; pontos: Ponto[]; sel: string; dia: number; /** Posição de hoje: só nela entra o que o satélite vê agora. */ hoje?: number; camada: Camada; foco: string; vivo: boolean; parado?: boolean; aoTocar?: (id: string) => Promise<void>; dom?: import('expo/dom').DOMProps };
 
 /** Estados que o foco levanta. */
 const LEVANTA = (f: string) => (f === 'MATOPIBA' ? ALVO : f === 'BRASIL' ? [] : [f]);
@@ -174,13 +174,13 @@ export default function MapaChuva(p: Props) {
       const calor = e.camada === 'calor';
       let nt = 0, ng = 0; const temporais: number[] = [];
       for (let i = 0; i < NP; i++) {
-        const mm = valor(i, dia, 'chuva'), pr = valor(i, dia, 'chance'), cod = (e.mapa.pts[pts[i].id] ?? pts0[pts[i].id]).c[Math.round(dia)] ?? 0, forte = cod >= 95 && pr >= 45;
-        const alvo = calor || !perto2(pts[i]) ? 0 : mm >= 1 && pr >= 30 ? (0.5 + Math.min(mm, 40) / 55) * nuv : cod === 3 && pr >= 25 ? 0.36 * nuv : 0;
+        const mm = valor(i, dia, 'chuva'), pr = valor(i, dia, 'chance'), pt = e.mapa.pts[pts[i].id] ?? pts0[pts[i].id], vivoJa = Math.round(dia) === e.hoje ? pt.vivo ?? 0 : 0, cod = vivoJa || (pt.c[Math.round(dia)] ?? 0), forte = cod >= 95 && pr >= 45;
+        const alvo = calor || !perto2(pts[i]) ? 0 : vivoJa || (mm >= 1 && pr >= 30) ? (0.5 + Math.min(mm, 40) / 55) * nuv : cod === 3 && pr >= 25 ? 0.36 * nuv : 0;
         esc[i] = suave(esc[i], alvo, k); escuro[i] = suave(escuro[i], forte ? 0.62 : Math.min(mm / 60, 0.45), k);
-        if (forte && mm >= 3 && alvo) temporais.push(i);
+        if (forte && (mm >= 3 || vivoJa) && alvo) temporais.push(i);
         const vivo = esc[i] > 0.04, bx = X(pts[i].lo) + Math.sin(s * 0.25 + i) * 0.12, bz = Z(pts[i].la) + Math.cos(s * 0.2 + i * 2) * 0.08, by = 2.05 + Math.sin(s * 0.6 + i) * 0.05;
         if (vivo) for (const [ox, oy, oz, r] of TUFOS) { M.compose(P3.set(bx + ox * esc[i] * 1.25, by + oy, bz + oz * esc[i] * 1.25), Q4.identity(), S3.set(r * esc[i] * 1.25, r * esc[i] * 0.85, r * esc[i] * 1.25)); nuvens.setMatrixAt(nt, M); nuvens.setColorAt(nt++, CO.setRGB(1 - escuro[i] * 0.95, 1 - escuro[i] * 0.85, 1 - escuro[i] * 0.55)); }
-        const n = vivo && mm >= 1 ? Math.min(GOT, 3 + Math.round(mm / 2)) : 0;
+        const n = vivo && (mm >= 1 || vivoJa) ? Math.min(GOT, 3 + Math.round(mm / 2)) : 0;
         for (let j = 0; j < n; j++) { const o = fg[i * GOT + j], q = (o[2] + s * (calmo ? 0.2 : 1.15)) % 1; M.makeTranslation(bx + o[0] * esc[i] * 1.1, 1.85 - q * 1.2, bz + o[1] * esc[i] * 0.9); gotas.setMatrixAt(ng++, M); }
       }
       nuvens.count = nt; gotas.count = ng; nuvens.instanceMatrix.needsUpdate = gotas.instanceMatrix.needsUpdate = true; if (nuvens.instanceColor) nuvens.instanceColor.needsUpdate = true;

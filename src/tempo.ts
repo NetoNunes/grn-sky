@@ -18,7 +18,7 @@ export type Previsao = {
 export type Bloco = [ini: string, media: number, p90: number, dias: number];
 export type Mes = { m: string; de: string; ate: string; media: number; p10: number; p90: number; dias: number; max: number; min: number };
 export type Tendencia = { em: string; /** Preenchido quando a tendência vem do ponto mais próximo, não da própria cidade. */ de?: string; i: string; dp: number[]; dm: number[]; dx: number[]; bloco: Record<string, Bloco[]>; per: Record<string, [number, number, number]>; mes: Mes[] };
-export type PontoMapa = { mm: number[]; p: number[]; c: number[]; x: number[]; n: number[]; a: [temp: number, codigo: number, dia: number] };
+export type PontoMapa = { mm: number[]; p: number[]; c: number[]; x: number[]; n: number[]; a: [temp: number, codigo: number, dia: number]; /** Código do que o satélite vê agora, só quando chove ou cai raio. */ vivo?: number };
 export type Mapa = { em: string; dias: string[]; pts: Record<string, PontoMapa> };
 
 export const MODELOS = ['ecmwf_ifs025', 'icon_seamless', 'gfs_seamless', 'gem_seamless', 'ukmo_seamless'] as const;

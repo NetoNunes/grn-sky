@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cidade, ESTADOS, focoDe, MATOPIBA, PONTOS, TODAS_FIXAS } from './cidades';
 import malha from './dados/malha.json';
 import MapaChuva, { type Camada } from './MapaChuva';
+import { fraseVivo } from './satelite';
 import { C } from './tema';
 import { diaSem, dma, FAIXAS, frase, iso, mmTxt, SEM, tipo, type Mapa } from './tempo';
 import { Pilula, Redondo, Ico, Tempo, Txt } from './ui';
@@ -27,7 +28,7 @@ export function TelaMapa({ aberta, fecha, mapa, minhas, sel, escolhe, pedeBrasil
   return (
     <Modal visible={aberta} animationType="fade" onRequestClose={fecha} statusBarTranslucent>
       <View style={{ flex: 1, backgroundColor: '#0A2550' }}>
-        {aberta && <MapaChuva dom={{ style: { flex: 1 }, scrollEnabled: false, contentInsetAdjustmentBehavior: 'never' }} mapa={mapa} pontos={pontos} sel={String(sel)} dia={dia} camada={cam} foco={foco} vivo aoTocar={async (id) => escolhe(+id)} />}
+        {aberta && <MapaChuva dom={{ style: { flex: 1 }, scrollEnabled: false, contentInsetAdjustmentBehavior: 'never' }} mapa={mapa} pontos={pontos} sel={String(sel)} dia={dia} hoje={ini} camada={cam} foco={foco} vivo aoTocar={async (id) => escolhe(+id)} />}
         <View style={{ position: 'absolute', top: i.top + 10, left: 0, right: 0, gap: 8, pointerEvents: 'box-none' }}>
           <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 12, pointerEvents: 'box-none' }}>
             <Redondo n="volta" rotulo="Voltar" aoTocar={fecha} />
@@ -37,7 +38,7 @@ export function TelaMapa({ aberta, fecha, mapa, minhas, sel, escolhe, pedeBrasil
         </View>
         <View style={{ position: 'absolute', left: 12, right: 12, bottom: i.bottom + 12, maxWidth: 520, alignSelf: 'center', backgroundColor: 'rgba(6,24,56,.86)', borderRadius: 24, borderWidth: 1, borderColor: C.linha, padding: 14, gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            {p && <Tempo tipo={tipo(p.c[dia])} t={44} />}<View style={{ flex: 1 }}><Txt t={c.nome.length > 19 ? 15.5 : 18} f="b" numberOfLines={1}>{c.nome}, {c.uf}</Txt>{p && <Txt t={14} c={C.fraca} numberOfLines={1}>{frase[tipo(p.c[dia])]}, {mmTxt(p.mm[dia])}, {p.p[dia]}%</Txt>}</View>{p && <Txt t={24} f="b">{p.x[dia]}°<Txt t={18} c={C.leve}> {p.n[dia]}°</Txt></Txt>}
+            {p && <Tempo tipo={tipo((dia === ini && p.vivo) || p.c[dia])} t={44} />}<View style={{ flex: 1 }}><Txt t={c.nome.length > 19 ? 15.5 : 18} f="b" numberOfLines={1}>{c.nome}, {c.uf}</Txt>{p && <Txt t={14} c={C.fraca} numberOfLines={1}>{dia === ini && p.vivo ? fraseVivo(p.vivo) : frase[tipo(p.c[dia])]}, {mmTxt(p.mm[dia])}, {p.p[dia]}%</Txt>}</View>{p && <Txt t={24} f="b">{p.x[dia]}°<Txt t={18} c={C.leve}> {p.n[dia]}°</Txt></Txt>}
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Pressable onPress={() => setToca(!toca)} accessibilityRole="button" accessibilityLabel={toca ? 'Pausar' : 'Tocar os próximos dias'} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: C.ouro, alignItems: 'center', justifyContent: 'center' }}><Ico n={toca ? 'pausa' : 'toca'} c="#1B2338" t={22} /></Pressable>
