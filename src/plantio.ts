@@ -1,6 +1,6 @@
 // Regras puras da aba Plantio: janela, dias secos, sinais de risco, falhas e segunda safra. Os testes conferem.
 export type Janela = { regiao: string; vazio: [string | null, string | null]; ini: string; fim: string; firme: boolean; estado: 'aberta' | 'antes' | 'fechada'; dias: number };
-type Regra = (string | number | null)[];
+export type Regra = (string | number | null)[];
 const dia = (s: string) => Math.floor(Date.parse(s.slice(0, 10)) / 864e5);
 export const soma = (s: string, n: number) => new Date((dia(s) + n) * 864e5).toISOString().slice(0, 10);
 /** Janelas de semeadura de um estado, com quantos dias faltam para abrir ou fechar. */

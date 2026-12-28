@@ -106,7 +106,7 @@ export async function mapa(minhas: number[], novo = false, brasil = false, desde
 }
 export type DadosAgro = typeof agro;
 /** Soja, plantio, bolsas e dólar. A prévia recebe um arquivo novo no início e no fim do dia. */
-export const leAgro = async (novo = false): Promise<DadosAgro> => arquivo('agro', novo).catch(() => agro);
+export const leAgro = async (novo = false): Promise<DadosAgro> => arquivo('agro', novo).then((x) => ({ ...agro, ...x })).catch(() => agro); // campo novo que ainda não chegou vem do que saiu com o aplicativo
 
 /** Conab, El Niño, notícias e preços do Oeste: o servidor confere as fontes de hora em hora. */
 export const leCampo = async (novo = false): Promise<Campo> => arquivo('campo', novo).catch(() => campo as unknown as Campo);

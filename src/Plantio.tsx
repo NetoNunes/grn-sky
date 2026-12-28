@@ -9,7 +9,7 @@ import fixo from './dados/plantio.json';
 import { Folha } from './Folha';
 import { Barras, Legenda } from './Graficos';
 import MapaPlantio, { type Coluna, type EstadoMapa } from './MapaPlantio';
-import { corPlantio, encaixe, falhas, fase, FAIXAS_PLANTIO, janelas, resumoSolo, SETE, sinais, soma, tri, type Janela, type Sinal, type Solo } from './plantio';
+import { corPlantio, encaixe, falhas, fase, FAIXAS_PLANTIO, janelas, resumoSolo, SETE, sinais, soma, tri, type Janela, type Regra, type Sinal, type Solo } from './plantio';
 import { C } from './tema';
 import { corMm, dma, FAIXAS, iso, mmTxt, num, quando, type Mapa } from './tempo';
 import { Fonte, Ico, Pilula, Redondo, Txt, Vidro, type Nome } from './ui';
@@ -37,7 +37,7 @@ function Noticias({ l, em, ativo }: { l: Noticia[]; em: string; ativo: boolean }
       </Passa> : <Txt t={15} c={C.fraca}>Nenhuma notícia desta região nos últimos 7 dias.</Txt>}
       {v.length > 1 && <Pressable onPress={() => setTodas(!todas)} accessibilityRole="button" accessibilityState={{ expanded: todas }} style={{ minHeight: 44, justifyContent: 'center' }}><Txt t={15} f="s" c={C.ouro}>{todas ? 'Fechar a lista' : `Ver as ${v.length} em lista`}</Txt></Pressable>}
       {todas && v.map((x) => <Pressable key={x.u} onPress={() => abre(x.u)} accessibilityRole="link" style={{ paddingVertical: 10, borderTopWidth: 1, borderColor: C.linha }}><Txt t={15} f="m">{x.t}</Txt><Txt t={13} c={C.leve}>{x.f}, {quando(x.d)}, {x.r}</Txt></Pressable>)}
-      <Txt t={13} c={C.leve}>Fontes conferidas em {quando(em)}.{D.PREVIA ? ' Na prévia, duas vezes por dia.' : ' O aplicativo procura notícia nova de hora em hora.'}</Txt>
+      <Txt t={13} c={C.leve}>Fontes conferidas em {quando(em)}.{D.PREVIA ? ' Na prévia, quatro vezes por dia.' : ' O aplicativo procura notícia nova de hora em hora.'}</Txt>
     </Vidro>
   );
 }
@@ -134,16 +134,16 @@ function Jan({ j }: { j: Janela }) {
 }
 const CICLOS: [string, number[], string][] = [['Soja', [100, 115, 130], 'Ciclos simulados pelo Zarc na Bahia. A floração e o enchimento pedem de 7 a 8 mm de água por dia.'], ['Milho', [110, 120, 130], 'Grupo I até 110 dias, grupo II de 110 a 130 e grupo III acima de 130.'], ['Algodão', [130, 150, 170], 'Grupo I até 130 dias, grupo II de 131 a 150 e grupo III de 151 para cima. Pede de 700 a 1.300 mm no ciclo.']];
 function Risco({ uf, setUf, ag }: { uf: string; setUf: (u: string) => void; ag: D.DadosAgro }) {
-  const hoje = iso(new Date()), js = janelas(fixo.soja, uf, hoje), ja = janelas(fixo.algodao, uf, hoje), com = useMemo(() => [...new Set(fixo.soja.map((x) => x[0] as string))].sort((a, b) => +MATOPIBA.includes(b) - +MATOPIBA.includes(a) || ESTADOS[a].localeCompare(ESTADOS[b], 'pt-BR')), []);
+  const hoje = iso(new Date()), js = janelas(ag.regras.soja as Regra[], uf, hoje), ja = janelas(ag.regras.algodao as Regra[], uf, hoje), com = useMemo(() => [...new Set(ag.regras.soja.map((x) => x[0] as string))].sort((a, b) => +MATOPIBA.includes(b) - +MATOPIBA.includes(a) || ESTADOS[a].localeCompare(ESTADOS[b], 'pt-BR')), [ag]);
   const [cu, setCu] = useState(0), [ci, setCi] = useState(1), [dt, setDt] = useState(hoje), [se, setSe] = useState(14), [pl, setPl] = useState(120), [es, setEs] = useState(50), s2 = ag.proj.segunda, e = encaixe(dt, CICLOS[cu][1][ci], s2.fim), f = falhas(se, 10, pl, es)!;
   return <>
     <Vidro titulo="Regras sanitárias e janela de plantio" icone="aviso">
       <Fila>{com.map((u) => <Pilula key={u} on={u === uf} aoTocar={() => setUf(u)}>{ESTADOS[u]}</Pilula>)}</Fila>
-      {uf === 'BA' && <View style={{ backgroundColor: 'rgba(255,198,41,.16)', borderRadius: 14, padding: 12, marginTop: 12 }}><Txt t={16} f="b">Prazo do Oeste foi esticado</Txt><Txt t={14}>A Adab levou o fim da semeadura e do replantio da soja na Região I de 31/12 para 15/01/2027, por causa da seca ligada ao El Niño. Vale só nesta safra.</Txt><Fonte nome="Portaria Adab 116, no Diário Oficial" url="https://dool.egba.ba.gov.br/apifront/portal/edicoes/publicacoes_ver_conteudo/1378162" /></View>}
+      {ag.regras.avisos.filter((x) => x[0] === uf && x[5] >= hoje).map((x) => <View key={x[1]} style={{ backgroundColor: 'rgba(255,198,41,.16)', borderRadius: 14, padding: 12, marginTop: 12 }}><Txt t={16} f="b">{x[1]}</Txt><Txt t={14}>{x[2]}</Txt><Fonte nome={x[3]} url={x[4]} /></View>)}
       <Txt t={18} f="b" style={{ marginTop: 14, marginBottom: 6 }}>Soja, safra 2026/27</Txt>{js.length ? js.map((j) => <Jan key={j.regiao} j={j} />) : <Txt t={15} c={C.fraca}>Não encontrei o calendário de {ESTADOS[uf]} em fonte confiável.</Txt>}
       {ja.length > 0 && <><Txt t={18} f="b" style={{ marginTop: 14, marginBottom: 6 }}>Algodão, safra 2026/27</Txt>{ja.map((j) => <Jan key={j.regiao} j={j} />)}</>}
       <Txt t={14} c={C.fraca} style={{ marginVertical: 10 }}>No vazio sanitário não pode haver planta viva no campo: é a defesa contra a ferrugem da soja e o bicudo do algodão. Milho não tem vazio obrigatório que eu tenha encontrado.</Txt>
-      <Fonte nome="Portaria SDA/MAPA 1.579, de 9/4/2026" url="https://in.gov.br/web/dou/-/portaria-sda/mapa-n-1.579-de-9-de-abril-de-2026-698696654" />
+      <Fonte antes={`Regras conferidas em ${quando(ag.regras.em)}.`} nome={ag.regras.fonte} url={ag.regras.url} />
     </Vidro>
     <Vidro titulo="Risco agronômico oficial (Zarc)" icone="medidor">
       <Txt t={15}>O Zarc, do Ministério da Agricultura, diz em quais dez dias do mês o risco de perda é de 20%, 30% ou 40%, por município, cultura, solo e ciclo, no sequeiro e no irrigado. Seguro e crédito rural seguem essa regra.</Txt>
@@ -182,26 +182,26 @@ function Nino({ ca, ag }: { ca: Campo; ag: D.DadosAgro }) {
       <Txt t={18} f="b">{f.vira ? `${f.nome} deve perder força entre ${tri(f.vira)}` : `${f.nome} segue nos próximos meses`}</Txt><Txt t={15} c={C.fraca} style={{ marginBottom: 12 }}>{f.nina ? `La Niña passa a ser a mais provável só em ${tri(f.nina)}, e isso ainda pode mudar.` : 'La Niña não aparece como a mais provável em nenhum trimestre.'}</Txt>
       {e.prob.map(([n, a, b, c]) => <View key={n} accessible accessibilityLabel={`${tri(n)}: El Niño ${c}%, neutro ${b}%, La Niña ${a}%`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 36 }}><Txt t={14} f="m" style={{ width: 80 }}>{tri(n)}</Txt><View style={{ flex: 1, height: 22, borderRadius: 8, overflow: 'hidden', flexDirection: 'row' }}>{([[c, '#FF7A3D'], [b, '#9FB3CC'], [a, '#3FA9F5']] as [number, string][]).filter((x) => x[0] > 0).map(([v, co]) => <View key={co} style={{ width: `${v}%`, backgroundColor: co, alignItems: 'center', justifyContent: 'center' }}>{v >= 12 && <Txt t={12.5} f="b" c="#12233F">{v}%</Txt>}</View>)}</View></View>)}
       <Fonte antes="Chance de cada fase." nome="NOAA" url="https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso/roni/probabilities/" />
-      <Txt t={15} style={{ marginTop: 14 }}>No Brasil, o Inpe espera mais chuva no Sul e seca no norte do Norte e do Nordeste até março.</Txt><Fonte antes="De 22/12." nome="Inpe" url="https://www.gov.br/inpe/pt-br/assuntos/ultimas-noticias/sob-el-nino-brasil-tera-verao-com-multiplos-focos-de-atencao" />
+      <Txt t={15} style={{ marginTop: 14 }}>{ag.clima.t}</Txt><Fonte antes={`De ${dma(ag.clima.d)}.`} nome={ag.clima.f} url={ag.clima.u} />
     </Vidro>}
     <Vidro titulo="O estrago até agora, por região" icone="aviso">
       <Fila>{regs.map((x) => <Pilula key={x} on={r === x} aoTocar={() => setR(x)}>{x}</Pilula>)}</Fila>
       {imp.filter((x) => r === 'Todas' || x[0] === r).map((x) => <Pressable key={x[2] + x[0]} onPress={() => abre(x[6])} accessibilityRole="link" style={{ paddingVertical: 12, borderTopWidth: 1, borderColor: C.linha, marginTop: 8 }}><View style={{ flexDirection: 'row', gap: 6, marginBottom: 5 }}><Selo t={x[1] === 'fato' ? 'Aconteceu' : 'Previsão'} c="#12233F" fundo={x[1] === 'fato' ? '#FFFFFF' : '#FFC629'} /><Selo t={x[0]} c={C.tinta} fundo="rgba(255,255,255,.16)" /></View><Txt t={16} f="b">{x[2]}</Txt><Txt t={15} c={C.fraca}>{x[3]}</Txt><Txt t={13} c={C.leve}>{x[4]}, {dma(x[5])}. Toque para ler.</Txt></Pressable>)}
-      <Txt t={13} c={C.leve} style={{ marginTop: 8 }}>Nem todo dano é só do El Niño. Aqui está o que as fontes relataram durante ele.</Txt>
+      <Txt t={13} c={C.leve} style={{ marginTop: 8 }}>Conferido em {quando(ag.visto.impactos)}. Nem todo dano é só do El Niño. Aqui está o que as fontes relataram durante ele.</Txt>
     </Vidro>
   </>;
 }
 const Mundo = ({ ag }: { ag: D.DadosAgro }) => <>
   <Txt t={15} c={C.fraca}>O que analistas de fora dizem sobre a lavoura brasileira, resumido em português. O texto completo, em inglês, fica no site de cada um.</Txt>
   {ag.mundo.itens.map((x) => <Vidro key={x.u} titulo={x.f} icone="olho"><Selo t={x.k} c="#12233F" fundo={x.k === 'Previsão' ? '#FFC629' : '#FFFFFF'} /><Txt t={20} f="b" style={{ marginTop: 8 }}>{x.t}</Txt><Txt t={15} style={{ marginTop: 6 }}>{x.r}</Txt><View style={{ borderLeftWidth: 3, borderColor: C.ouro, paddingLeft: 10, marginVertical: 10 }}><Txt t={13} f="s" c={C.ouro}>Por que importa</Txt><Txt t={15}>{x.i}</Txt></View><Txt t={13} c={C.leve} style={{ marginBottom: 8 }}>{x.pais}, {dma(x.d)}/{x.d.slice(0, 4)}. Resumo em português feito pelo GRN Sky.</Txt><Bot t="Ver o original" f={() => abre(x.u)} /></Vidro>)}
-  <Txt t={13} c={C.leve}>Conferido em {quando(ag.mundo.em)}. Estes resumos são renovados duas vezes por dia, quando sai análise nova.</Txt>
+  <Txt t={13} c={C.leve}>Conferido em {quando(ag.mundo.em)}. O aplicativo procura análise nova quatro vezes por dia.</Txt>
 </>;
 
 export function Plantio({ ag, ca, mapa, minhas, sel, aberta, fecha, pedeBrasil }: Props) {
   const i = useSafeAreaInsets(), [aba, setAba] = useState<Aba>('avanco'), [id, setId] = useState(sel), [uf, setUf] = useState(cidade(sel)!.uf), [ar, setAr] = useState<D.Areas | null>(null), [so, setSo] = useState<{ id: number; r: { s: Solo; de?: string } | null } | null>(null), [irr, setIrr] = useState(false), c = cidade(id)!;
   useEffect(() => { if (!aberta) return; setId(sel); setUf(cidade(sel)!.uf); pedeBrasil(); if (!ar) D.leAreas().then(setAr).catch(() => {}); }, [aberta]);
   useEffect(() => { if (!aberta || aba !== 'cidade') return; let v = true; D.solo(cidade(id)!).then((r) => { if (v) setSo({ id, r }); }); return () => { v = false; }; }, [aberta, aba, id]);
-  const passa = (d: number) => { const l = minhas.includes(id) ? minhas : [id, ...minhas], n = l[(l.indexOf(id) + d + l.length) % l.length]; setId(n); setUf(cidade(n)!.uf); }, jan = janelas(fixo.soja, c.uf, iso(new Date())), jc = jan.length === 1 || (c.uf === 'BA' && ar?.oeste.includes(c.id)) ? jan[0] : undefined;
+  const passa = (d: number) => { const l = minhas.includes(id) ? minhas : [id, ...minhas], n = l[(l.indexOf(id) + d + l.length) % l.length]; setId(n); setUf(cidade(n)!.uf); }, jan = janelas(ag.regras.soja as Regra[], c.uf, iso(new Date())), jc = jan.length === 1 || (c.uf === 'BA' && ar?.oeste.includes(c.id)) ? jan[0] : undefined;
   return (
     <Folha titulo="Plantio" aberta={aberta} fecha={fecha} solta>
       <ScrollView stickyHeaderIndices={[1]} contentContainerStyle={{ paddingBottom: i.bottom + 32 }}>

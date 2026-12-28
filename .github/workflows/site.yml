@@ -1,8 +1,8 @@
 name: Site do GRN Sky
 on:
   push: { branches: [main] }
-  # de hora em hora: notícias, Conab, preços do Oeste, El Niño, dólar e previsão são relidos a cada montagem
-  schedule: [{ cron: '17 * * * *' }]
+  # o GitHub atrasa e pula horários: duas chances por hora para sair pelo menos uma. Notícias, Conab, preços do Oeste, El Niño, dólar e previsão são relidos a cada montagem
+  schedule: [{ cron: '7,37 * * * *' }]
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write, actions: write }
 concurrency: { group: site, cancel-in-progress: false }
@@ -17,7 +17,11 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       # fotografia de reserva: se a fonte falhar, o site sai com a última que estiver no repositório
-      - run: node ferramentas/fotografia.ts mapa base solo
+      # se a que está no ar tem menos de 50 minutos, reaproveita, para não repetir consulta à fonte
+      - run: |
+          for f in mapa base solo; do curl -sfm 40 "$NO_AR/$f.json" -o "$RUNNER_TEMP/$f.json" || true; done
+          if node -e 'const j=(f)=>JSON.parse(require("fs").readFileSync(process.env.RUNNER_TEMP+"/"+f+".json"));j("base");j("solo");process.exit(Date.now()-Date.parse(j("mapa").em)<3e6?0:1)' 2>/dev/null; then cp "$RUNNER_TEMP"/{mapa,base,solo}.json public/dados/; echo reaproveitada; else node ferramentas/fotografia.ts mapa base solo; fi
+        env: { NO_AR: 'https://netonunes.github.io/grn-sky/dados' }
         continue-on-error: true
         timeout-minutes: 6
       - run: node ferramentas/dolar.ts
