@@ -118,7 +118,7 @@ export default function Principal() {
   const larg = { flexBasis: '47%', flexGrow: 1, minHeight: 168 } as const;
   return (
     <View style={{ flex: 1, backgroundColor: '#0B2C5E' }} onTouchStart={() => { feito.current.toque = Date.now(); }}>
-      <Ceu tipo={t} dia={dia} />
+      <Ceu tipo={t} dia={dia} raios={olho?.raios ?? 0} />
       <ScrollView ref={roda} showsVerticalScrollIndicator={false} refreshControl={Platform.OS === 'web' ? undefined : <RefreshControl refreshing={puxa} tintColor="#FFFFFF" onRefresh={() => { toque(); atualiza(); }} />}
         contentContainerStyle={{ width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: 14, paddingTop: i.top + 8, paddingBottom: i.bottom + 108, gap: 14 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
