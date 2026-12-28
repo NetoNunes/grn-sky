@@ -5,7 +5,9 @@ type HoraChuva = [seg: number, soma: number, maior: number];
 /** r: raios dos últimos 10 minutos. h: raios por hora, a até 10 km. c: chuva por hora (soma das imagens, em mm/h). u: última imagem, na cidade e a até 20 km. */
 export type SatCidade = { r?: [n10: number, n30: number, km: number, rumo: number]; h?: HoraRaio[]; c?: HoraChuva[]; u?: [aqui: number, perto: number] };
 /** raio e chuva: hora da última leitura de cada um. n: quantas imagens de chuva chegaram em cada hora. */
-export type Satelite = { raio: string | null; chuva: string | null; n: Record<string, number>; c: Record<string, SatCidade> };
+export type Satelite = { raio: string | null; chuva: string | null; n: Record<string, number>; c: Record<string, SatCidade>; av?: AvisoInmet[]; av_em?: string | null };
+/** Aviso oficial do Inmet. d: tipo; s: severidade por extenso; n: 6 potencial, 7 perigo, 8 grande perigo; i e f: começo e fim; r: texto do Inmet; c: cidades pedidas que estão na área. */
+export type AvisoInmet = { d: string; s: string; n: number; i: string; f: string; r: string; c: string[] };
 export type Visto = { /** Código do tempo visto, ou 0 se não há chuva nem raio na cidade. */ c: number; mmh: number; raios: number; n30: number; km: number; rumo: number; perto: number; /** As duas leituras são recentes. */ completo: boolean; raioEm: string | null; chuvaEm: string | null };
 
 const MIN = 6e4, r1 = (v: number) => Math.round(v * 10) / 10;
@@ -79,5 +81,18 @@ export function avisoVisto(v: Visto | null): Aviso | null {
 }
 /** Junta a resposta nova: cidade pedida que voltou sem nada está limpa, e isso também é informação. */
 export function junta(a: Satelite | null, b: Satelite, pedidas: string[]): Satelite {
-  return { ...b, c: { ...a?.c, ...Object.fromEntries(pedidas.map((i) => [i, b.c[i] ?? {}])) } };
+  const velhos = (a?.av ?? []).map((x) => ({ ...x, c: x.c.filter((i) => !pedidas.includes(i)) })).filter((x) => x.c.length);
+  return { ...b, av: [...(b.av ?? []), ...velhos], c: { ...a?.c, ...Object.fromEntries(pedidas.map((i) => [i, b.c[i] ?? {}])) } };
 }
+
+/** Avisos do Inmet que valem agora ou começam nas próximas 24 horas, o mais grave primeiro. Repetido fica um só. fz: fuso da cidade, em segundos. */
+export function avisosInmet(s: Satelite | null, id: number | string, agora: number, fz = -10800): (Aviso & { d: string })[] {
+  if (!s?.av_em || agora - Date.parse(s.av_em) > 180 * MIN) return [];
+  const vistos = new Set<string>(), dia = (t: number) => new Date(t + fz * 1000).toISOString().slice(0, 10);
+  const quando = (t: number) => { const h = new Date(t + fz * 1000).toISOString(), hr = h.slice(11, 16).replace(':', 'h').replace(/h00$/, 'h'); return `${dia(t) === dia(agora) ? 'hoje' : dia(t) === dia(agora + 864e5) ? 'amanhã' : `${h.slice(8, 10)}/${h.slice(5, 7)}`} às ${hr}`; };
+  return (s.av ?? []).filter((x) => x.c.includes(String(id)) && Date.parse(x.f) > agora && Date.parse(x.i) < agora + 864e5)
+    .sort((a, b) => b.n - a.n || Date.parse(a.i) - Date.parse(b.i)).filter((x) => !vistos.has(x.d) && vistos.add(x.d))
+    .map((x) => { const i = Date.parse(x.i), f = Date.parse(x.f); return { d: x.d, nivel: x.n >= 7 ? 2 : 1, titulo: `${x.d}: ${x.s.toLowerCase()}`, texto: `${x.r} ${i > agora ? `Vale de ${quando(i)} até ${quando(f)}.` : `Vale até ${quando(f)}.`}` }; });
+}
+/** Aviso calculado que repete um oficial não aparece. */
+export const repetido = (titulo: string, oficiais: { d: string }[]) => oficiais.some((o) => (titulo === 'Ar seco' && /umidade/i.test(o.d)) || (titulo === 'Calor forte' && /calor/i.test(o.d)) || (titulo === 'Chuva volumosa' && /chuva/i.test(o.d)) || (titulo === 'Risco de temporal' && /tempestade/i.test(o.d)));

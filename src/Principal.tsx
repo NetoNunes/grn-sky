@@ -19,7 +19,7 @@ import agroFixo from './dados/agro.json';
 import campoFixo from './dados/campo.json';
 import type { Campo } from './campo';
 import { agoraDe, agoraEm, avisos, desdeHoje, diaSem, dma, faseLua, frase, indiceHora, iso, janelas, mmTxt, nivelUv, nomeLua, num, pontoDe, quando, SEM, tipo, vento, type Mapa, type Previsao, type Tendencia } from './tempo';
-import { avisoVisto, comSatelite, pontoVisto, visto, type Satelite } from './satelite';
+import { avisosInmet, avisoVisto, comSatelite, repetido, pontoVisto, visto, type Satelite } from './satelite';
 import { limiteMapa, limiteTempo } from './aovivo';
 import { Depois, Entra, Flutua, Fonte, Ico, Pilula, Tempo, Txt, Vidro, Vivo, type Nome } from './ui';
 
@@ -53,7 +53,7 @@ export default function Principal() {
   useEffect(() => { if (minhas) { D.mapa(minhas, false, brasil).then((r) => setMapa(r.v)).catch(() => {}); D.contaCidades(minhas); } }, [minhas, brasil]);
   useEffect(() => { D.leAgro().then(setAg); D.leCampo().then(setCa); }, []);
   /** Lê tudo de novo: previsão, tendência, mapa, soja e plantio. Roda no botão. */
-  const atualiza = useCallback(async () => { setPuxa(true); await Promise.all([le(sel, true), D.mapa(minhas ?? [], true, brasil).then((r) => setMapa(r.v)).catch(() => {}), D.leAgro(true).then(setAg), D.leCampo(true).then(setCa), new Promise((r) => setTimeout(r, 700))]); setPuxa(false); }, [le, sel, minhas, brasil]);
+  const atualiza = useCallback(async () => { setPuxa(true); await Promise.all([le(sel, true), D.mapa(minhas ?? [], true, brasil).then((r) => setMapa(r.v)).catch(() => {}), D.leAgro(true).then(setAg), D.leCampo(true).then(setCa), D.satelite([sel, ...(minhas ?? [])].map(String)).then(setSat), new Promise((r) => setTimeout(r, 700))]); setPuxa(false); }, [le, sel, minhas, brasil]);
   /** Tempo real: a cada 30 segundos confere se a fonte já tem dado mais novo que o da tela e, se tiver, troca na hora, sem ninguém tocar. */
   const feito = useRef({ sat: 0, satMapa: 0, agora: 0, agro: Date.now(), versao: Date.now(), toque: 0, ocupado: false });
   const pulsa = async (volta = false) => {
@@ -81,6 +81,8 @@ export default function Principal() {
     const t = setInterval(() => pulso.current(), 3e4), s = AppState.addEventListener('change', (e) => { if (e === 'active') pulso.current(true); });
     return () => { clearInterval(t); s.remove(); };
   }, []);
+  /** Ao abrir e ao trocar de cidade, lê o satélite na hora, sem esperar a próxima volta. */
+  useEffect(() => { if (!minhas) return; feito.current.sat = Date.now(); D.satelite([sel, ...minhas].map(String)).then(setSat); }, [sel, minhas]);
   /** O mapa, a lista de cidades e a tela principal mostram sempre o mesmo número. */
   const mapa = useMemo(() => {
     if (!mapaLido) return null;
@@ -101,7 +103,7 @@ export default function Principal() {
 
   const c = cidade(sel)!, vis = v?.id === sel ? v : mem.current.get(sel) ?? null, olho = visto(sat, sel, relogio.getTime()), avOlho = avisoVisto(olho), p = useMemo(() => (vis ? comSatelite(vis.p, sat, sel, relogio.getTime()) : null), [vis, sat, sel, relogio]), tendSel = tend?.id === sel ? tend.t : tends.current.get(sel) ?? null, temTend = tend?.id === sel || tends.current.has(sel), agora = agoraEm(p?.fz, relogio), oeste = oesteDe(ag, ca), soja = oeste.itens[0], plantioBA = ca.conab.culturas.find((x) => x.n === 'Soja')?.uf.BA?.[0] ?? (ag.plantio.culturas[0].uf.BA![0] as number), hoje = iso(agora);
   const dias = useMemo(() => (p ? desdeHoje(p.d, (d) => d.d, hoje) : []), [p, hoje]), a = p ? agoraDe(p, agora) : null, t = a ? tipo(a.c) : 'parcial', dia = a ? !!a.d : agora.getHours() > 5 && agora.getHours() < 18;
-  const k0 = p ? Math.max(0, Math.min(p.h.t.length - 25, indiceHora(p.h, agora))) : 0, horas = p ? Array.from({ length: 25 }, (_, k) => k0 + k) : [], hj = dias[0], av = p ? avisos(dias).filter((x) => !(avOlho && x.titulo === 'Risco de temporal')) : [];
+  const k0 = p ? Math.max(0, Math.min(p.h.t.length - 25, indiceHora(p.h, agora))) : 0, horas = p ? Array.from({ length: 25 }, (_, k) => k0 + k) : [], hj = dias[0], oficiais = avisosInmet(sat, sel, relogio.getTime(), p?.fz), av = p ? avisos(dias).filter((x) => !(avOlho && x.titulo === 'Risco de temporal') && !repetido(x.titulo, oficiais)) : [];
   const mn = Math.min(...dias.map((d) => d.n)), mx = Math.max(...dias.map((d) => d.x)), pontos = useMemo(() => pontosDo(minhas ?? []), [minhas]), diaMapa = mapa ? Math.max(0, mapa.dias.indexOf(hoje)) : 0;
   const abre = (m: Medida, d = hj?.d) => { toque(); setDet({ d, m }); }, jan = p ? janelas(p.h, k0, Math.min(k0 + 24, p.h.t.length)) : [], hh = (k: number) => String(k % 24).padStart(2, '0') + 'h', lua = faseLua(agora), prox = dias.find((d) => d.mm >= 1);
   const aoVivo = !D.PREVIA && !!p && !vis?.velho && relogio.getTime() - Date.parse(p.em) < 20 * 6e4;
@@ -139,6 +141,7 @@ export default function Principal() {
         <Depois>{() => <>{p && a && hj && <>
           {vis?.velho && <Vidro><Txt t={15}>{D.PREVIA ? `Leitura de ${quando(p.em)}. No aplicativo instalado, ela é buscada na hora.` : `Sem conexão. Mostrando a leitura de ${quando(p.em)}.`}</Txt></Vidro>}
           {avOlho && olho && <Vidro style={{ borderColor: avOlho.nivel === 2 ? '#FFB13D' : C.linha }} titulo={avOlho.titulo} icone="aviso"><Txt t={16} style={{ marginBottom: 4 }}>{avOlho.texto}</Txt><Txt t={13} c={C.leve}>Visto pelo satélite GOES-19, da NOAA.{olho.raioEm ? ` Raios até ${quando(olho.raioEm).slice(-5)}.` : ''}{olho.chuvaEm ? ` Chuva da imagem das ${quando(olho.chuvaEm).slice(-5)}.` : ''}</Txt></Vidro>}
+          {oficiais.length > 0 && <Vidro style={{ borderColor: oficiais[0].nivel === 2 ? '#FFB13D' : C.linha }} titulo={oficiais.length > 1 ? 'Alertas do Inmet' : 'Alerta do Inmet'} icone="aviso">{oficiais.map((x) => <View key={x.titulo} style={{ marginBottom: 8 }}><Txt t={16} f="m">{x.titulo}</Txt><Txt t={15}>{x.texto}</Txt></View>)}<Txt t={13} c={C.leve} accessibilityRole="link" onPress={() => Linking.openURL('https://alertas2.inmet.gov.br/')}>Aviso oficial do Instituto Nacional de Meteorologia. <Txt t={13} c={C.leve} style={{ textDecorationLine: 'underline' }}>Ver no site</Txt></Txt></Vidro>}
           {av.length > 0 && <Vidro style={{ borderColor: av[0].nivel === 2 ? '#FFB13D' : C.linha }} titulo={av.length > 1 ? `${av[0].titulo} e mais ${av.length - 1}` : av[0].titulo} icone="aviso">{av.map((x) => <Txt key={x.titulo} t={16} style={{ marginBottom: 4 }}>{x.texto}</Txt>)}<Txt t={13} c={C.leve} accessibilityRole="link" onPress={() => Linking.openURL('https://alertas2.inmet.gov.br/')}>Calculado pela previsão. <Txt t={13} c={C.leve} style={{ textDecorationLine: 'underline' }}>Ver alertas oficiais do Inmet</Txt></Txt></Vidro>}
 
           <Vidro titulo="Hora a hora" icone="relogio" extra={<View style={{ flexDirection: 'row', gap: 4 }}>{([['tempo', 'termo'], ['chuva', 'gota'], ['vento', 'vento']] as const).map(([k, n]) => <Pressable key={k} onPress={() => { toque(); setHora(k); }} hitSlop={{ top: 6, bottom: 6 }} accessibilityRole="button" accessibilityState={{ selected: hora === k }} accessibilityLabel={`Ver ${k} por hora`} style={{ width: 40, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: hora === k ? C.ouro : 'transparent' }}><Ico n={n} t={18} c={hora === k ? '#1B2338' : C.tinta} /></Pressable>)}</View>}>
