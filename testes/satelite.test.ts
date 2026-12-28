@@ -42,3 +42,16 @@ test('temporal por perto diz a distância e a direção', () => {
   const v = S.visto({ raio: real.raio, chuva: real.chuva, n: {}, c: { [ID]: { r: [0, 12, 24, 315] } } }, ID, T); assert.equal(v!.c, 0);
   assert.deepEqual(S.avisoVisto(v), { nivel: 2, titulo: 'Temporal por perto', texto: 'Raios a 24 km, na direção noroeste.' });
 });
+
+test('avisos do Inmet: só os da cidade, em vigor ou nas próximas 24 horas, o mais grave primeiro', () => {
+  const av = [
+    { d: 'Baixa Umidade', s: 'Perigo Potencial', n: 6, i: '2026-12-29T10:00:00-03:00', f: '2026-12-29T21:00:00-03:00', r: 'Umidade entre 30% e 20%.', c: [String(ID)] },
+    { d: 'Onda de Calor', s: 'Grande Perigo', n: 8, i: '2026-12-27T08:45:00-03:00', f: '2026-12-29T23:59:00-03:00', r: 'Risco à saúde.', c: [String(ID)] },
+    { d: 'Tempestade', s: 'Perigo', n: 7, i: '2026-12-28T00:00:00-03:00', f: '2026-12-28T23:59:00-03:00', r: 'x', c: ['4300059'] },
+    { d: 'Chuvas Intensas', s: 'Perigo', n: 7, i: '2026-12-28T00:00:00-03:00', f: '2026-12-28T12:00:00-03:00', r: 'x', c: [String(ID)] }];
+  const s = { ...real, av, av_em: '2026-12-28T20:50:00Z' }, o = S.avisosInmet(s, ID, T);
+  assert.deepEqual(o.map((x) => [x.titulo, x.texto, x.nivel]), [['Onda de Calor: grande perigo', 'Risco à saúde. Vale até amanhã às 23h59.', 2], ['Baixa Umidade: perigo potencial', 'Umidade entre 30% e 20%. Vale de amanhã às 10h até amanhã às 21h.', 1]]);
+  assert.ok(S.repetido('Ar seco', o) && !S.repetido('Rajadas fortes', o));
+  assert.deepEqual(S.avisosInmet({ ...s, av_em: '2026-12-28T12:00:00Z' }, ID, T), []);
+  const j = S.junta(s, { ...real, av: [], av_em: s.av_em }, [String(ID)]); assert.deepEqual(j.av!.map((x) => x.c), [['4300059']]);
+});
