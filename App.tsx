@@ -9,8 +9,11 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Principal from './src/Principal';
+import { PREVIA } from './src/dados';
+import { contaVisitas } from './src/visitas';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+if (!PREVIA) contaVisitas();
 export default function App() {
   const [ok, erro] = useFonts({ Outfit_300Light, Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBold, Outfit_700Bold });
   useEffect(() => { if (ok || erro) SplashScreen.hideAsync().catch(() => {}); }, [ok, erro]);
