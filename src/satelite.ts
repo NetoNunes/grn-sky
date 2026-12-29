@@ -5,7 +5,8 @@ type HoraChuva = [seg: number, soma: number, maior: number];
 /** r: raios dos últimos 10 minutos. h: raios por hora, a até 10 km. c: chuva por hora (soma das imagens, em mm/h). u: última imagem, na cidade e a até 20 km. */
 export type SatCidade = { r?: [n10: number, n30: number, km: number, rumo: number]; h?: HoraRaio[]; c?: HoraChuva[]; u?: [aqui: number, perto: number] };
 /** raio e chuva: hora da última leitura de cada um. n: quantas imagens de chuva chegaram em cada hora. */
-export type Satelite = { raio: string | null; chuva: string | null; n: Record<string, number>; c: Record<string, SatCidade>; av?: AvisoInmet[]; av_em?: string | null; dc?: AlertaDC[]; dc_em?: string | null };
+export type Satelite = { raio: string | null; chuva: string | null; n: Record<string, number>; c: Record<string, SatCidade>; av?: AvisoInmet[]; av_em?: string | null; dc?: AlertaDC[]; dc_em?: string | null; /** Chuva chegando: chance, minutos depois da imagem (0: sem hora) e de que lado vem (-1: parada). */ vem?: Record<string, Vem>; vem_em?: string | null };
+export type Vem = [chance: number, minutos: number, rumo: number];
 /** Alerta da Defesa Civil. e: evento; s: gravidade; h: mensagem curta; d: descrição; o: o que fazer; q: quem emitiu; i e f: começo e fim; c: cidades pedidas que estão na área. */
 export type AlertaDC = { id: string; e: string; s: string; h: string; d: string; o: string; q: string; i: string; f: string; c: string[] };
 export const NIVEL_DC: Record<string, string> = { Extreme: 'alerta extremo', Severe: 'alerta severo', Moderate: 'alerta moderado', Minor: 'alerta leve' };
@@ -50,6 +51,9 @@ export function comSatelite(p: Previsao, s: Satelite | null, id: number | string
     if (c[k0] >= 80) poe(k0, 0, 3, ch[k0]);
     if (a.c >= 80) a = { ...a, c: 3, mm: 0 };
   }
+  const g = chegando(s, id, agora);
+  // a chance das horas que a conta cobre nunca fica abaixo do que o satélite vê chegando
+  if (g) for (let k = k0; k < p.h.t.length && i0 + k * 36e5 < g.ate - 10 * MIN; k++) if (ch[k] < g.chance && (g.em === null || i0 + (k + 1) * 36e5 > g.em)) { ch[k] = g.chance; mexeu.add(Math.floor(k / 24)); }
   if (!mexeu.size) return a === p.a ? p : { ...p, a };
   const d = p.d.map((dia, j) => {
     if (!mexeu.has(j)) return dia;
@@ -71,6 +75,21 @@ export function pontoVisto(p: PontoMapa, s: Satelite | null, id: string, dia: nu
 }
 export const fraseVivo = (c: number) => (c >= 95 ? 'Temporal agora' : c === 65 ? 'Chuva forte agora' : 'Chovendo agora');
 
+export type Chegando = { chance: number; /** Hora provável, em ms. */ em: number | null; /** Fim da janela da conta, em ms. */ ate: number; rumo: number };
+/** Chuva que o satélite vê andando para a cidade. Em 9 dias conferidos, avisos com 40% ou mais acertaram 63 em cada 100. */
+export function chegando(s: Satelite | null, id: number | string, agora: number): Chegando | null {
+  const x = s?.vem?.[id], t = s?.vem_em ? Date.parse(s.vem_em) : 0, ate = t + 80 * MIN; if (!x || x[0] < 40 || agora - t > VALE_CHUVA || ate - agora < 10 * MIN) return null;
+  // já está chovendo ou trovejando em cima da cidade: o aviso é outro
+  if (visto(s, id, agora)?.c) return null;
+  return { chance: x[0], em: x[1] ? t + x[1] * MIN : null, ate, rumo: x[2] };
+}
+const LADO = ['do norte', 'do nordeste', 'do leste', 'do sudeste', 'do sul', 'do sudoeste', 'do oeste', 'do noroeste'];
+export function avisoChegando(g: Chegando | null, agora: number, fz = -10800): Aviso | null {
+  if (!g) return null;
+  const h = (t: number) => { const d = new Date(Math.round(t / (10 * MIN)) * 10 * MIN + fz * 1000).toISOString(); return `${d.slice(11, 13)}h${d.slice(14, 16)}`; };
+  return { nivel: g.chance >= 70 ? 2 : 1, titulo: 'Chuva chegando', texto: `${g.chance}% de chance de chover até ${h(g.ate)}.${g.rumo >= 0 ? ` Ela vem ${LADO[Math.round(g.rumo / 45) % 8]}` : ' Ela está por perto'}${g.em === null ? '.' : g.em - agora < 10 * MIN ? ' e pode chegar a qualquer momento.' : ` e pode chegar por volta das ${h(g.em)}.`}` };
+}
+
 const RUMO = ['norte', 'nordeste', 'leste', 'sudeste', 'sul', 'sudoeste', 'oeste', 'noroeste'];
 /** O aviso do que está acontecendo. Vem antes dos avisos calculados pela previsão. */
 export function avisoVisto(v: Visto | null): Aviso | null {
@@ -85,7 +104,8 @@ export function avisoVisto(v: Visto | null): Aviso | null {
 /** Junta a resposta nova: cidade pedida que voltou sem nada está limpa, e isso também é informação. */
 export function junta(a: Satelite | null, b: Satelite, pedidas: string[]): Satelite {
   const fica = <T extends { c: string[] }>(l?: T[]) => (l ?? []).map((x) => ({ ...x, c: x.c.filter((i) => !pedidas.includes(i)) })).filter((x) => x.c.length);
-  return { ...b, av: [...(b.av ?? []), ...fica(a?.av)], dc: [...(b.dc ?? []), ...fica(a?.dc)], c: { ...a?.c, ...Object.fromEntries(pedidas.map((i) => [i, b.c[i] ?? {}])) } };
+  return { ...b, av: [...(b.av ?? []), ...fica(a?.av)], dc: [...(b.dc ?? []), ...fica(a?.dc)], c: { ...a?.c, ...Object.fromEntries(pedidas.map((i) => [i, b.c[i] ?? {}])) },
+    vem: { ...(a?.vem_em === b.vem_em ? Object.fromEntries(Object.entries(a?.vem ?? {}).filter(([i]) => !pedidas.includes(i))) : {}), ...b.vem } };
 }
 
 /** Avisos do Inmet que valem agora ou começam nas próximas 24 horas, o mais grave primeiro. Repetido fica um só. fz: fuso da cidade, em segundos. */
