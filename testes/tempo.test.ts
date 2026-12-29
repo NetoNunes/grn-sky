@@ -96,3 +96,20 @@ test('relógio da cidade e lista de dias', () => {
   const l = T.todosDias(base[2919553].d, tend[2919553]); assert.ok(l.length >= 90);
   l.forEach((x, k) => k && assert.equal(Date.parse(x.d) - Date.parse(l[k - 1].d), 864e5)); assert.ok(l.every((x) => Number.isFinite(x.mm) && Number.isFinite(x.p)));
 });
+test('chuva pela média dos modelos: total, horas, partes e chance andam juntos', () => {
+  const dia = (mm: number, p: number, votos: number[], la = -13, d = '2026-12-10', cod = 80, horas = Array.from({ length: 24 }, (_, k) => (k === 15 ? mm : 0))) => {
+    const h24 = (v: number) => Array(24).fill(v), daily: any = { time: [d], weather_code: [cod], temperature_2m_max: [30], temperature_2m_min: [20], apparent_temperature_max: [31], precipitation_sum: [mm], precipitation_probability_max: [p], wind_speed_10m_max: [9], wind_gusts_10m_max: [20], wind_direction_10m_dominant: [90] };
+    const hourly = { time: Array.from({ length: 24 }, (_, k) => `${d}T${String(k).padStart(2, '0')}:00`), temperature_2m: h24(25), relative_humidity_2m: h24(50), precipitation_probability: h24(0).map((_, k) => (k > 12 ? p : 0)), precipitation: horas, weather_code: h24(cod), wind_speed_10m: h24(5), apparent_temperature: h24(25), uv_index: h24(1), pressure_msl: h24(1010) };
+    const m = { daily: Object.fromEntries(votos.map((v, k) => ['precipitation_sum_' + T.MODELOS[k], [v]])) }, j = { latitude: la, longitude: -42.7, current: {}, hourly, daily };
+    const v = T.lePrevisao(j, votos.length ? m : null, 'x'); return { v, d: v.d[0], j };
+  };
+  const a = dia(10, 100, [12, 0, 0, 4]); // um modelo exagera: a média baixa os milímetros e a chance
+  assert.equal(a.d.mm, 4); assert.ok(a.d.p > 30 && a.d.p < 55, String(a.d.p)); assert.equal(a.v.h.mm[15], 4); assert.equal(a.d.pt[2][2], 4); assert.ok(Math.max(...a.v.h.p) <= a.d.p);
+  assert.equal(a.j.hourly.precipitation[15], 10); // a leitura original não é alterada
+  const b = dia(0, 20, [8, 8, 8, 8], -13, '2026-12-10', 2); // o modelo principal não via chuva
+  assert.equal(b.d.mm, 8); assert.ok(b.d.p >= 60); assert.equal(b.d.c, 80); assert.ok(Math.abs(b.v.h.mm.reduce((x, y) => x + y) - 8) < 0.7);
+  const c = dia(0.4, 60, [0, 0, 0, 0.2]); assert.equal(c.d.c, 2); assert.ok(c.d.p < 20);
+  assert.equal(dia(5, 60, [0, 0, 0, 0], -13, '2026-12-10', 95).d.c, 95); // temporal nunca é escondido
+  assert.equal(dia(10, 90, [4, 4], -25).d.p, 90); assert.equal(dia(10, 90, [4, 4], -13, '2026-07-10').d.p, 90); // fora do que foi medido, a chance fica a da fonte
+  const s = dia(10, 100, []); assert.equal(s.d.mm, 10); assert.equal(s.d.p, 100); // sem os modelos, nada muda
+});
