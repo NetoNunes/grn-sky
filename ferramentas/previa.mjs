@@ -12,6 +12,7 @@ const v = createHash('sha1').update(js).digest('hex').slice(0, 10);
 if (site) {
   fs.cpSync('assets/icones', para + '/icones', { recursive: true }); fs.copyFileSync('assets/capa.jpg', para + '/capa.jpg');
   fs.writeFileSync(para + '/app.webmanifest', JSON.stringify({ name: 'GRN Sky', short_name: 'GRN Sky', lang: 'pt-BR', start_url: './', scope: './', display: 'standalone', background_color: '#0B2C5E', theme_color: '#0B2C5E', icons: [{ src: 'icones/app-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icones/app-512.png', sizes: '512x512', type: 'image/png' }, { src: 'icones/app-mascara-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] }));
+  fs.copyFileSync('ferramentas/sw.js', para + '/sw.js');
   fs.writeFileSync(para + '/.nojekyll', '');
 }
 const extra = site ? `<meta name="description" content="Previsão do tempo, chuva, safra e soja do Matopiba e de todo o Brasil. Versão beta.">
