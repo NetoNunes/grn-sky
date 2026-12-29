@@ -46,8 +46,8 @@ const tarefas: Record<string, () => Promise<void>> = {
   // as cinco primeiras rodam duas vezes por dia; brasil e tendbr só quando for preciso
   async mapa() {
     const ids = [...new Set([...fixas, ...pontos])];
-    const l = (await Promise.all(lotes([...ids.map(ll), ...malha], 50).map((x) => pega(C, x, Q.mapa)))).flat();
-    grava('mapa', leMapa(l, [...ids.map(String), ...malha.map((_, k) => 'g' + k)], em));
+    const l = await Promise.all(lotes([...ids.map(ll), ...malha], 50).map((x) => Promise.all([pega(C, x, Q.mapa), pega(C, x, Q.modelosMapa).catch(() => x.map(() => null))])));
+    grava('mapa', leMapa(l.flatMap((x) => x[0]), [...ids.map(String), ...malha.map((_, k) => 'g' + k)], em, l.flatMap((x) => x[1])));
   },
   async base() { grava('base', await previsoes(vivas())); },
   async tendencia() { grava('tendencia', await tendencias(vivas())); },

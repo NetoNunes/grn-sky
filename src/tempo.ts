@@ -35,26 +35,52 @@ export const Q = {
   previsao: `&current=${AGORA}&hourly=${HORARIO}&daily=${DIARIO}&forecast_days=15&timezone=auto`,
   agora: '&current=temperature_2m,weather_code,is_day&timezone=auto',
   modelos: `&daily=precipitation_sum&models=${MODELOS.join(',')}&forecast_days=15&timezone=auto`,
+  modelosMapa: `&daily=precipitation_sum&models=${MODELOS.join(',')}&forecast_days=15&timezone=America%2FBahia`,
   tendencia: '&daily=precipitation_sum,temperature_2m_max,temperature_2m_min&forecast_days=91&timezone=auto',
   mapa: '&current=temperature_2m,weather_code,is_day&daily=precipitation_sum,precipitation_probability_max,weather_code,temperature_2m_max,temperature_2m_min&forecast_days=15&timezone=America%2FBahia',
 };
 
+/** Oeste da Bahia e Matopiba: só ali a chance de chuva foi conferida com chuva medida. */
+const medido = (la: number, lo: number, d: string) => la > -16 && la < -1 && lo > -51 && lo < -40 && [11, 12, 1, 2, 3].includes(+d.slice(5, 7));
+/** Chuva do dia pela média dos modelos. Um modelo só exagera: comparado com a chuva medida pelo INPE (MERGE) em 42 cidades,
+ *  de 01/11 a 27/12/2026, a média errou menos milímetros nos dias 1, 2, 3 e 5. No Matopiba, em época de chuva, a chance de 1 mm ou mais
+ *  sai da média e de quantos modelos concordam, com pesos tirados da mesma comparação. O GFS entra na média, mas ficou fora da comparação (a fonte não respondeu).
+ *  Sem dois modelos, fica tudo como veio. */
+export function consenso(mm: number, p: number, votos: number[], la: number, lo: number, d: string): [mm: number, p: number] {
+  if (votos.length < 2) return [mm, p];
+  const m = soma(votos) / votos.length, v = votos.filter((x) => x >= 1).length / votos.length;
+  return [r1(m), medido(la, lo, d) ? r0(100 / (1 + Math.exp(2.12 - 0.42 * Math.sqrt(m) - 1.7 * v))) : p];
+}
+/** Leva o total e a chance do dia para as 24 horas, sem mudar o desenho do dia: onde chovia mais, continua chovendo mais. */
+function acerta(h: any, a: number, mm: number, p0: number, p: number) {
+  const q = Array.from({ length: 24 }, (_, k) => a + k).filter((k) => h.precipitation[k] != null), tem = soma(q.map((k) => h.precipitation[k])), ch = soma(q.map((k) => h.precipitation_probability[k]));
+  for (const k of q) {
+    // dia que vinha seco e a média molha: a chuva cai nas horas de maior chance
+    h.precipitation[k] = tem >= 0.3 ? n0(h.precipitation[k]) * mm / tem : ch > 0 ? n0(h.precipitation_probability[k]) * mm / ch : mm / q.length;
+    if (p0 > 0) h.precipitation_probability[k] = Math.min(p, n0(h.precipitation_probability[k]) * p / p0);
+  }
+}
+/** Ícone que combina com a chance: garoa e chuva pouco prováveis viram sol entre nuvens. Temporal nunca é escondido. */
+const icone = (c: number, mm: number, p: number) => (c >= 51 && c < 95 && mm < 1 && p < 30 ? 2 : c < 51 && mm >= 1 && p >= 50 ? 80 : c);
+
 /** O pior tempo do período manda no desenho: temporal vence chuva, que vence nuvem. */
 const piorCodigo = (v: any[]) => v.reduce((a: number, b) => Math.max(a, n0(b)), 0);
 
+const votosDe = (m: any, k: number) => (m ? MODELOS.map((x) => m.daily?.['precipitation_sum_' + x]?.[k]).filter((x) => typeof x === 'number') : []) as number[];
 export function lePrevisao(j: any, m: any | null, em: string): Previsao {
-  const { current: c, hourly: h, daily: d } = j;
+  const { current: c, daily: d } = j, h = { ...j.hourly, precipitation: [...j.hourly.precipitation], precipitation_probability: [...j.hourly.precipitation_probability] };
   const dias: Dia[] = d.time.map((dt: string, k: number) => {
+    const votos = votosDe(m, k), [mm, p] = consenso(n0(d.precipitation_sum[k]), n0(d.precipitation_probability_max[k]), votos, n0(j.latitude), n0(j.longitude), dt);
+    if (votos.length > 1) acerta(h, k * 24, mm, n0(d.precipitation_probability_max[k]), p);
     const a = k * 24, um = fatia(h.relative_humidity_2m, a, a + 24).filter((x) => x != null);
     const pt = [0, 6, 12, 18].map((o): Parte => {
       const f = (n: string) => fatia(h[n], a + o, a + o + 6).filter((x) => x != null);
       const t = f('temperature_2m');
       return [piorCodigo(f('weather_code')), r0(Math.max(0, ...f('precipitation_probability'))), r1(soma(f('precipitation'))), t.length ? r0(soma(t) / t.length) : 0];
     });
-    const votos = m ? MODELOS.map((x) => m.daily?.['precipitation_sum_' + x]?.[k]).filter((x) => typeof x === 'number') as number[] : [];
     return {
-      d: dt, c: n0(d.weather_code[k]), x: r0(d.temperature_2m_max[k]), n: r0(d.temperature_2m_min[k]), s: r0(d.apparent_temperature_max[k]),
-      mm: r1(d.precipitation_sum[k]), p: r0(d.precipitation_probability_max[k]), v: r0(d.wind_speed_10m_max[k]), r: r0(d.wind_gusts_10m_max[k]),
+      d: dt, c: votos.length > 1 ? icone(n0(d.weather_code[k]), mm, p) : n0(d.weather_code[k]), x: r0(d.temperature_2m_max[k]), n: r0(d.temperature_2m_min[k]), s: r0(d.apparent_temperature_max[k]),
+      mm: r1(mm), p: r0(p), v: r0(d.wind_speed_10m_max[k]), r: r0(d.wind_gusts_10m_max[k]),
       vd: r0(d.wind_direction_10m_dominant[k]), uv: r0(d.uv_index_max?.[k]), ns: String(d.sunrise?.[k] ?? '').slice(11, 16), ps: String(d.sunset?.[k] ?? '').slice(11, 16),
       ur: um.length ? [r0(Math.min(...um)), r0(Math.max(...um))] : [0, 0], pt,
       vt: votos.length > 1 ? [votos.filter((x) => x >= 1).length, votos.length, r1(Math.min(...votos)), r1(Math.max(...votos))] : null,
@@ -123,9 +149,13 @@ export function todosDias(prev: Dia[], t: Tendencia | null): DiaChuva[] {
   return o;
 }
 
-export function leMapa(l: any[], ids: string[], em: string): Mapa {
+export function leMapa(l: any[], ids: string[], em: string, ms: any[] = []): Mapa {
   const pts: Mapa['pts'] = {};
-  l.forEach((j, k) => { const d = j.daily; pts[ids[k]] = { mm: d.precipitation_sum.map(r1), p: d.precipitation_probability_max.map(r0), c: d.weather_code.map(n0), x: d.temperature_2m_max.map(r0), n: d.temperature_2m_min.map(r0), a: [r0(j.current.temperature_2m), n0(j.current.weather_code), n0(j.current.is_day)] }; });
+  l.forEach((j, k) => {
+    const d = j.daily, mm: number[] = [], p: number[] = [], c: number[] = [];
+    d.time.forEach((dt: string, i: number) => { const v = votosDe(ms[k], i), [a, b] = consenso(n0(d.precipitation_sum[i]), n0(d.precipitation_probability_max[i]), v, n0(j.latitude), n0(j.longitude), dt); mm.push(r1(a)); p.push(r0(b)); c.push(v.length > 1 ? icone(n0(d.weather_code[i]), a, b) : n0(d.weather_code[i])); });
+    pts[ids[k]] = { mm, p, c, x: d.temperature_2m_max.map(r0), n: d.temperature_2m_min.map(r0), a: [r0(j.current.temperature_2m), n0(j.current.weather_code), n0(j.current.is_day)] };
+  });
   return { em, dias: l[0].daily.time, pts };
 }
 
@@ -166,7 +196,8 @@ export type Aviso = { nivel: 1 | 2; titulo: string; texto: string };
 export function avisos(dias: Dia[]): Aviso[] {
   const o: Aviso[] = [], p = dias.slice(0, 3), nome = (d: Dia, k: number) => (k === 0 ? 'hoje' : k === 1 ? 'amanhã' : `em ${dma(d.d)}`);
   const acha = (f: (d: Dia) => boolean) => { const k = p.findIndex(f); return k < 0 ? null : ([p[k], nome(p[k], k)] as const); };
-  const ch = acha((d) => d.mm >= 40), tp = acha((d) => d.c >= 95 && d.p >= 50), rj = acha((d) => d.r >= 60), ca = acha((d) => d.x >= 37), um = acha((d) => d.ur[0] > 0 && d.ur[0] <= 25);
+  // a média dos modelos suaviza o pico: 28 mm nela avisa tanto quanto 40 mm avisava em um modelo só, e pega mais chuva forte
+  const ch = acha((d) => d.mm >= (d.vt ? 28 : 40)), tp = acha((d) => d.c >= 95 && d.p >= (d.vt ? 40 : 50)), rj = acha((d) => d.r >= 60), ca = acha((d) => d.x >= 37), um = acha((d) => d.ur[0] > 0 && d.ur[0] <= 25);
   if (ch) o.push({ nivel: 2, titulo: 'Chuva volumosa', texto: `${mmTxt(ch[0].mm)} previstos ${ch[1]}. Atenção a alagamento e estrada de terra.` });
   if (tp) o.push({ nivel: 2, titulo: 'Risco de temporal', texto: `Raios e pancadas fortes ${tp[1]}, com ${tp[0].p}% de chance de chuva.` });
   if (rj) o.push({ nivel: 2, titulo: 'Rajadas fortes', texto: `Vento de até ${rj[0].r} km/h ${rj[1]}.` });

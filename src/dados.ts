@@ -89,7 +89,8 @@ const leitura = async (k: string, min: number, pts: { la: number; lo: number }[]
   // o servidor já leu o mapa há pouco? usa o dele e poupa o limite de leituras do aparelho
   const s: Mapa | null = await arquivo('mapa', true).catch(() => null);
   if (s && Date.parse(s.em) >= Math.max(desde, Date.now() - 36e5) && ids.every((i) => s.pts[i])) return s;
-  return leMapa((await Promise.all(lotes(pts, 52).map((x) => json(API + ll(x) + Q.mapa)))).flat(), ids, new Date().toISOString());
+  const l = await Promise.all(lotes(pts, 52).map((x) => Promise.all([json(API + ll(x) + Q.mapa), json(API + ll(x) + Q.modelosMapa).catch(() => x.map(() => null))])));
+  return leMapa(l.flatMap((x) => x[0]), ids, new Date().toISOString(), l.flatMap((x) => x[1]));
 }, novo, reserva('mapa', (m: Mapa) => m), 10, desde);
 /** brasil: lê também os pontos fora do Matopiba. Só é preciso quando a pessoa usa outro estado. */
 export async function mapa(minhas: number[], novo = false, brasil = false, desde = 0): Promise<Lido<Mapa>> {
