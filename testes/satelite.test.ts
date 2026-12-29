@@ -62,3 +62,15 @@ test('Defesa Civil: em vigor, na cidade, o mais grave primeiro; só severo e ext
   const l = S.alertasDC(s, ID, T); assert.deepEqual(l.map((a) => [a.id, S.apitaDC(a)]), [['2', true], ['1', false]]);
   assert.deepEqual(S.alertasDC({ ...s, dc_em: '2026-12-28T20:00:00Z' }, ID, T), []);
 });
+
+test('chuva chegando: hora, lado, chance no gráfico, e some quando já chove ou a conta envelhece', () => {
+  const s = (vem: S.Vem, c: S.SatCidade = {}): S.Satelite => ({ raio: real.raio, chuva: real.chuva, n: {}, c: { [ID]: c }, vem: { [ID]: vem }, vem_em: new Date(T - 15 * 6e4).toISOString() });
+  const av = (x: S.Satelite, t = T) => S.avisoChegando(S.chegando(x, ID, t), t);
+  assert.match(av(s([64, 50, 90]))!.texto, /^64% de chance de chover até \d\dh\d0\. Ela vem do leste e pode chegar por volta das \d\dh\d0\.$/);
+  assert.match(av(s([82, 20, 0]))!.texto, /do norte e pode chegar a qualquer momento/); assert.equal(av(s([82, 20, 0]))!.nivel, 2);
+  assert.match(av(s([45, 0, -1]))!.texto, /Ela está por perto\.$/);
+  assert.equal(av(s([39, 30, 90])), null); assert.equal(av(s([80, 30, 90], { r: [5, 9, 2, 0] })), null); assert.equal(av(s([80, 30, 90]), T + 40 * 6e4), null);
+  const o = prev(), p = S.comSatelite(o, s([64, 20, 90]), ID, T), k = Math.floor((T - (Date.parse(o.h.i + 'Z') - o.fz! * 1000)) / 36e5);
+  assert.equal(p.h.p[k + 1], 64); assert.deepEqual(p.h.p.slice(k + 2), o.h.p.slice(k + 2)); assert.deepEqual(p.h.mm, o.h.mm); assert.ok(p.d[0].p >= 64);
+  const j = S.junta(s([64, 20, 90]), { ...s([1, 1, 1]), vem: {} }, [String(ID)]); assert.equal(j.vem![ID], undefined);
+});
